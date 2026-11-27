@@ -7,11 +7,6 @@ export function shellSeparator(state: Draft) {
     : padding + padding || ' '
 }
 
-export function hexToRgb(color: string) {
-  const number = Number.parseInt(color.slice(1), 16)
-  return [(number >> 16) & 255, (number >> 8) & 255, number & 255]
-}
-
 export function psIconExpr(hex: string) {
   return Number.parseInt(hex, 16) > 0xffff
     ? `[System.Char]::ConvertFromUtf32(0x${hex})`

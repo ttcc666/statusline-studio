@@ -190,6 +190,30 @@ async exportStatuslineSource(name: string, text: string) : Promise<Result<boolea
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async diagnoseStatusline(cli: Cli) : Promise<Result<DiagnosticCheck[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("diagnose_statusline", { cli }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async runStatuslineDiagnostic(cli: Cli, script: string, payload: string, columns: number) : Promise<Result<DiagnosticOutput, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("run_statusline_diagnostic", { cli, script, payload, columns }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async captureStatusline(cli: Cli, action: CaptureAction) : Promise<Result<CaptureStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("capture_statusline", { cli, action }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -203,6 +227,7 @@ async exportStatuslineSource(name: string, text: string) : Promise<Result<boolea
 
 /** user-defined types **/
 
+export type AgyTitleMode = "native" | "osc" | "unmanaged"
 /**
  * Application preferences that persist to disk.
  * Only contains settings that should be saved between sessions.
@@ -218,11 +243,15 @@ quick_pane_shortcut: string | null;
  * If None, uses system locale detection
  */
 language: string | null }
+export type CaptureAction = "start" | "poll" | "cancel"
+export type CaptureStatus = { state: string; source: string; sample: string | null; detail: string | null }
 export type Change = { path: string; key: string; before: string | null; after: string | null }
 export type Cli = "agy" | "claude" | "codex"
 export type CliStatus = { configPath: string; mode: Mode | null; provider: string | null; configError: string | null; draft: string | null; backupPath: string | null }
-export type DeployRequest = { cli: Cli; mode: Mode; script: string | null; statusFields: string[]; useColors: boolean; titleFields: string[] | null; oscTitle: boolean; padding: number; refreshInterval: number; hideVimIndicator: boolean }
+export type DeployRequest = { cli: Cli; mode: Mode; script: string | null; titleScript: string | null; agyTitleMode: AgyTitleMode | null; statusFields: string[]; useColors: boolean; titleFields: string[] | null; oscTitle: boolean; padding: number; refreshInterval: number; hideVimIndicator: boolean }
 export type DeploymentPlan = { id: number; changes: Change[] }
+export type DiagnosticCheck = { name: string; status: string; detail: string }
+export type DiagnosticOutput = { stdout: string; stderr: string; success: boolean }
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
 export type Mode = "shell" | "native" | "mcp" | "title_only"
 /**

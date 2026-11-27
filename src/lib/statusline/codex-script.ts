@@ -1,4 +1,7 @@
 import type { Draft } from './model'
+import { barStyles } from './presentation'
+import { pythonGitProbe } from './git-script'
+import { pythonCapture } from './capture-script'
 
 function pyEscape(hex: string) {
   const n = parseInt(hex, 16)
@@ -26,7 +29,10 @@ export function generateCodexScript(state: Draft) {
     ? `    row_props["background"] = "${state.bgColor}"\n`
     : ''
 
-  const gitWorkerCode = state.asyncGit
+  const needsGit =
+    state.asyncGit &&
+    active.some(module => ['gitBranch', 'gitDiff'].includes(module.id))
+  const gitWorkerCode = needsGit
     ? `
 _git_lock = threading.Lock()
 _git_cache = {}  # cwd -> {"ts": float, "branch": str, "diff": str, "pr": str}
@@ -41,14 +47,17 @@ def _poll_git_worker():
                 with _git_lock:
                     if cwd in _git_cache:
                         _git_cache[cwd] = info
-        except Exception:
-            pass
-        time.sleep(1.5)
+        except Exception as error:
+            print(f"Git probe failed: {error}", file=sys.stderr)
+        time.sleep(3)
 
 _git_thread = threading.Thread(target=_poll_git_worker, daemon=True)
-_git_thread.start()
+if "--diagnostic" not in sys.argv:
+    _git_thread.start()
 
 def get_git_info(cwd: str) -> dict:
+    if "--diagnostic" in sys.argv:
+        return _probe_git_sync(cwd)
     if not cwd:
         return {"branch": "", "diff": "", "pr": ""}
     with _git_lock:
@@ -89,44 +98,28 @@ ROW_GAP = ${state.gap}
 URI = "ui://codex/statusline"
 DAILY_COST_PATH = Path(__file__).with_name("daily_cost_cache.json")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+PRESENTATION = json.loads(${JSON.stringify(JSON.stringify(state.presentation))})
+BAR = json.loads(${JSON.stringify(JSON.stringify(barStyles[state.presentation.barStyle]))})
+${pythonCapture}
 
 
-def _run_cmd(args, cwd, timeout=0.45):
-    try:
-        res = subprocess.run(
-            args,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="ignore",
-            timeout=timeout,
-            creationflags=NO_WINDOW,
-        )
-        if res.returncode == 0:
-            return res.stdout.strip()
-    except Exception:
-        pass
-    return ""
-
-
-def _probe_git_sync(cwd: str) -> dict:
-    branch = _run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd)
-    if not branch:
-        return {"branch": "", "diff": "", "pr": ""}
-    porcelain = _run_cmd(["git", "status", "--porcelain"], cwd)
-    dirty = "*" if porcelain else ""
-    shortstat = _run_cmd(["git", "diff", "--shortstat"], cwd)
-    ins = dels = 0
-    for part in shortstat.split(","):
-        p = part.strip()
-        if "insertion" in p:
-            ins = int(p.split()[0])
-        elif "deletion" in p:
-            dels = int(p.split()[0])
-    diff_str = f"+{ins}/-{dels}{dirty}" if (ins or dels) else dirty
-    return {"branch": branch, "diff": diff_str, "pr": ""}
+${needsGit ? pythonGitProbe : ''}
 ${gitWorkerCode}
+
+def _gauge(value):
+    if value is None or PRESENTATION["barStyle"] == "none":
+        return ""
+    count = int(max(0, min(100, value)) * 8 / 100 + 0.5)
+    return BAR[0] * count + BAR[1] * (8 - count) + " "
+
+
+def _metric_color(base, kind, value, model_id):
+    if not PRESENTATION["healthColors"] or value is None:
+        return base
+    limits = next((entry["thresholds"] for entry in PRESENTATION["modelThresholds"] if entry["model"] == model_id), PRESENTATION)
+    danger = value >= limits["contextDanger"] if kind == "context" else value <= limits["quotaDanger"]
+    warn = value >= limits["contextWarn"] if kind == "context" else value <= limits["quotaWarn"]
+    return "#ef4444" if danger else "#f59e0b" if warn else "#22c55e"
 
 def _fmt_k(val: float) -> str:
     if val >= 100000:
@@ -137,9 +130,9 @@ def _fmt_k(val: float) -> str:
 
 
 def _fmt_eta(seconds) -> str:
-    if not isinstance(seconds, (int, float)) or seconds <= 0:
-        return ""
-    mins = int(seconds // 60)
+    if seconds <= 0:
+        return "refresh pending"
+    mins = int(-(-seconds // 60))
     hrs, rem_m = divmod(mins, 60)
     if hrs >= 24:
         days, rem_h = divmod(hrs, 24)
@@ -199,32 +192,32 @@ def _pick(d: dict, *keys, default=None):
 
 
 def render_statusline(state: dict) -> dict:
-    thread = state.get("thread", {})
-    model = thread.get("model", {})
-    usage = thread.get("usage", {})
-    context = usage.get("context", {})
+    thread = state.get("thread") or {}
+    model = thread.get("model") or {}
+    usage = thread.get("usage") or {}
+    context = usage.get("context") or {}
     total = usage.get("total") or {}
 
-    model_name = model.get("display_name") or "Codex"
+    model_name = model.get("display_name") or ""
     effort = model.get("reasoning_level", "")
     model_label = f"{model_name} · {str(effort).capitalize()}" if effort and str(effort).lower() not in str(model_name).lower() else str(model_name)
 
     ctx_used = context.get("used_percentage")
     cur_tok = context.get("used_tokens")
     context_label = " · ".join(part for part in (
-        f"{round(ctx_used)}%" if ctx_used is not None else "",
+        f"{_gauge(ctx_used)}{round(ctx_used)}%" if ctx_used is not None else "",
         _fmt_k(cur_tok) if cur_tok is not None else "",
     ) if part)
-    in_tok = total.get("total_input_tokens", 0)
-    out_tok = total.get("output_tokens", 0)
+    in_tok = total.get("total_input_tokens")
+    out_tok = total.get("output_tokens")
 
     # Rate limits (5h / weekly)
-    limits = (state.get("account") or {}).get("rate_limits", [])
-    rate_limit = next((limit for limit in limits if limit["limit_id"] == "codex"), limits[0] if limits else {})
+    limits = (state.get("account") or {}).get("rate_limits") or []
+    rate_limit = next((limit for limit in limits if limit.get("limit_id") == "codex"), limits[0] if limits else {})
     primary = rate_limit.get("primary_limit") or {}
     secondary = rate_limit.get("secondary_limit") or {}
-    lim_5h = max(0.0, 100.0 - primary["used_percent"]) if primary else None
-    lim_wk = max(0.0, 100.0 - secondary["used_percent"]) if secondary else None
+    lim_5h = max(0.0, 100.0 - primary["used_percent"]) if primary.get("used_percent") is not None else None
+    lim_wk = max(0.0, 100.0 - secondary["used_percent"]) if secondary.get("used_percent") is not None else None
     now = time.time()
     reset_5h = primary.get("resets_at")
     reset_wk = secondary.get("resets_at")
@@ -233,25 +226,25 @@ def render_statusline(state: dict) -> dict:
 
     # Cost
     sess_cost = (usage.get("cost") or {}).get("total_cost_usd")
-    today_cost = _update_daily_cost(thread.get("id", ""), sess_cost) if sess_cost is not None and "--test" not in sys.argv else sess_cost
+    today_cost = _update_daily_cost(thread.get("id", ""), sess_cost) if sess_cost is not None and "--test" not in sys.argv and "--diagnostic" not in sys.argv else None
 
     # Workspace & Git
-    cwd = thread.get("workspace", {}).get("cwd", "")
+    cwd = (thread.get("workspace") or {}).get("cwd") or ""
     folder_name = os.path.basename(cwd.rstrip(os.sep)) or cwd
     git_info = get_git_info(cwd)
 
-    run_st = thread.get("agent", {}).get("state", "").upper()
+    run_st = ((thread.get("agent") or {}).get("state") or "").upper()
     perm_mode = (thread.get("permissions") or {}).get("display_name", "")
     thread_name = thread.get("name") or ""
-    codex_ver = state.get("app", {}).get("cli_version", "")
+    codex_ver = (state.get("app") or {}).get("cli_version") or ""
 
     values = {
         "runState": run_st,
         "model": model_label,
         "context": context_label,
-        "limit5h": f"5h {round(float(lim_5h))}%" + (f" ({eta_5h})" if eta_5h else "") if isinstance(lim_5h, (int, float)) else "",
-        "limitWeekly": f"7d {round(float(lim_wk))}%" + (f" ({eta_wk})" if eta_wk else "") if isinstance(lim_wk, (int, float)) else "",
-        "tokens": f"{_fmt_k(in_tok)} in / {_fmt_k(out_tok)} out" if (in_tok + out_tok) > 0 else "",
+        "limit5h": f"5h {_gauge(lim_5h)}{round(float(lim_5h))}%" + (f" ({eta_5h})" if eta_5h else "") if lim_5h is not None else "",
+        "limitWeekly": f"7d {_gauge(lim_wk)}{round(float(lim_wk))}%" + (f" ({eta_wk})" if eta_wk else "") if lim_wk is not None else "",
+        "tokens": " / ".join(f"{_fmt_k(value)} {label}" for label, value in [("in", in_tok), ("out", out_tok)] if value is not None),
         "sessCost": f"\${sess_cost:.2f}" if sess_cost is not None else "",
         "todayCost": f"\${today_cost:.2f} today" if today_cost is not None else "",
         "folder": folder_name,
@@ -260,6 +253,8 @@ def render_statusline(state: dict) -> dict:
         "permissions": perm_mode,
         "threadName": thread_name,
         "codexVer": f"v{codex_ver}" if codex_ver and not codex_ver.startswith("v") else codex_ver,
+        "cacheHit": f'{round(total["cache_read_input_tokens"] / in_tok * 100)}% cached' if in_tok is not None and in_tok > 0 and total.get("cache_read_input_tokens") is not None else "",
+        "cacheTokens": " / ".join(f"{label} {_fmt_k(total[key])}" for key, label in [("cache_read_input_tokens", "read"), ("cache_write_input_tokens", "write"), ("other_input_tokens", "other")] if total.get(key) is not None),
     }
 
     children = []
@@ -275,7 +270,12 @@ def render_statusline(state: dict) -> dict:
         if icon == "DYNAMIC_RING":
             icon = _ring_glyph(ctx_used) if ctx_used is not None else ""
         label = f"{icon} {val}" if icon else val
-        children.append({"type": "text", "props": {"color": mod["color"]}, "children": [label]})
+        color = mod["color"]
+        metrics = {"context": ("context", ctx_used), "limit5h": ("quota", lim_5h), "limitWeekly": ("quota", lim_wk)}
+        if mod["id"] in metrics:
+            kind, value = metrics[mod["id"]]
+            color = _metric_color(color, kind, value, model.get("id", ""))
+        children.append({"type": "text", "props": {"color": color}, "children": [label]})
         plain_parts.append(label)
 
     row_props = {"gap": ROW_GAP, "wrap": "wrap"}
@@ -293,6 +293,9 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", newline="\\n")
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8")
+    if "--diagnostic" in sys.argv:
+        print(json.dumps(render_statusline(json.load(sys.stdin)), ensure_ascii=False))
+        return
     if "--test" in sys.argv:
         sample = {
             "app": {"cli_version": "0.172.0"},
@@ -382,6 +385,7 @@ def main():
                 continue
             meta = params.get("_meta") or {}
             st = meta.get("com.openai/codex-statusline-state", {})
+            _capture(st)
             rendered = render_statusline(st)
             _send({
                 "jsonrpc": "2.0",

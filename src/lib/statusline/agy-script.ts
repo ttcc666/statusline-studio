@@ -1,11 +1,9 @@
-import type { Draft, StatusModule } from './model'
-import { powerShellFitAnsiLine } from './terminal-width'
-import {
-  hexToRgb,
-  psIconExpr,
-  psSafeLiteral,
-  shellSeparator,
-} from './powershell'
+import type { Draft } from './model'
+import { shellPresentation, shellRow, agyQuota } from './shell-presentation'
+import { shellGit } from './git-script'
+import { agyActivity } from './agy-title-script'
+import { shellCapture } from './capture-script'
+import { psSafeLiteral, shellSeparator } from './powershell'
 
 export function generateAgyScript(state: Draft) {
   const { inPrice, outPrice } = state
@@ -13,7 +11,6 @@ export function generateAgyScript(state: Draft) {
   const dotStr = state.syncSubSepPad
     ? `${' '.repeat(state.sepPad)}·${' '.repeat(state.sepPad)}`
     : ' · '
-  const [sr, sg, sb] = hexToRgb(state.sepColor)
   const autoTruncate = state.autoTruncate
   const costSource = state.costSource
 
@@ -24,11 +21,13 @@ export function generateAgyScript(state: Draft) {
     modelName: '$cleanName',
     effort: '$effortTxt',
     modelSlug: '$slugId',
-    context: '"$ctxPct% · $tokLabel"',
-    ctxRemain: '"$remPct% left"',
-    tokenDetail: '"$totInLabel in / $totOutLabel out"',
+    context:
+      '$(if ($null -ne $ctxPct) { "$(Gauge $ctxPct)$ctxPct%" + $(if ($tokLabel) { " · $tokLabel" }) })',
+    ctxRemain: '$(if ($null -ne $remPct) { "$remPct% left" })',
+    tokenDetail:
+      '$(if ($null -ne $data.context_window.total_input_tokens -or $null -ne $data.context_window.total_output_tokens) { "$totInLabel in / $totOutLabel out" })',
     exceeds200k: '$exceedsTxt',
-    cacheHit: '"$hitPct% hit"',
+    cacheHit: '$(if ($null -ne $hitPct) { "$hitPct% hit" })',
     sessCost: '$sessCostTxt',
     subagentCost: '$subCostTxt',
     todayCost: '$todayCostTxt',
@@ -50,86 +49,31 @@ export function generateAgyScript(state: Draft) {
     vimMode: '$vimTxt',
     convTitle: '$titleTxt',
     cliVersion: '$verTxt',
+    gitDiff: '$gitDiff',
   }
-
-  const optionalCheckIds = new Set([
-    'effort',
-    'modelSlug',
-    'exceeds200k',
-    'subagentCost',
-    'quota',
-    'accountInfo',
-    'agentName',
-    'subagents',
-    'taskCount',
-    'artifactCount',
-    'pendingInput',
-    'projectDir',
-    'vcsBranch',
-    'cycleMode',
-    'sandbox',
-    'vimMode',
-    'convTitle',
-    'cliVersion',
-  ])
-
-  function renderModPs(m: StatusModule, idx: number, list: StatusModule[]) {
-    const [r, g, b] = hexToRgb(m.color)
-    let iconVar = '""'
-    if (m.showIcon) {
-      iconVar =
-        m.hex === 'DYNAMIC_RING'
-          ? '($ctxRing + " ")'
-          : `(${psIconExpr(m.hex)} + " ")`
-    }
-    const prior = list[idx - 1]
-    const isModelSub =
-      prior &&
-      ['modelName', 'effort', 'modelSlug'].includes(prior.id) &&
-      ['modelName', 'effort', 'modelSlug'].includes(m.id)
-
-    const joinerExpr = isModelSub ? '$dot' : '$sep'
-    const arrName = m.row === 1 ? '$parts1' : '$parts2'
-    const valExpr = valExprMap[m.id]
-
-    if (optionalCheckIds.has(m.id)) {
-      return `$v_${m.id} = ${valExpr}
-if (-not [string]::IsNullOrEmpty($v_${m.id})) {
-    if (${arrName}.Count -gt 0) { ${arrName} += ${joinerExpr} }
-    ${arrName} += (C ${r} ${g} ${b} (${iconVar} + $v_${m.id}))
-}`
-    } else {
-      return `if (${arrName}.Count -gt 0) { ${arrName} += ${joinerExpr} }
-${arrName} += (C ${r} ${g} ${b} (${iconVar} + ${valExpr}))`
-    }
-  }
-
-  const l1Code = line1Mods
-    .map((m, i) => renderModPs(m, i, line1Mods))
-    .join('\n')
-  const l2Code = line2Mods
-    .map((m, i) => renderModPs(m, i, line2Mods))
-    .join('\n')
+  const l1Code = shellRow(line1Mods, valExprMap, '$ctxPct', {
+    quota: '$quotaMin',
+  })
+  const l2Code = shellRow(line2Mods, valExprMap, '$ctxPct', {
+    quota: '$quotaMin',
+  })
 
   const truncHelper = autoTruncate
     ? `
 # 按 terminal_width 安全截断超宽行（忽略 ANSI 颜色序列长度）
 $termWidth = if ($data -and $null -ne $data.terminal_width -and [int]$data.terminal_width -gt 20) { [int]$data.terminal_width - 2 } else { 0 }
-${powerShellFitAnsiLine}`
+`
     : `
-function Fit-AnsiLine([string]$line, [int]$maxW) { return $line }
 $termWidth = 0`
 
-  return `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  return `param([switch]$Diagnostic)
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'Stop'
 $raw = [Console]::In.ReadToEnd()
 
 $baseDir = $PSScriptRoot
-$data = $null
-try {
-    if (-not [string]::IsNullOrWhiteSpace($raw)) {
-        $data = $raw | ConvertFrom-Json
-    }
-} catch {}
+$data = $raw | ConvertFrom-Json
+${shellCapture('agy')}
 
 # API 单价回退配置（美元 / 百万 Token）
 $inputPricePerM  = ${inPrice.toFixed(2)}
@@ -150,11 +94,12 @@ function Fmt-K([double]$n) {
 # TrueColor ANSI 渲染
 $e = [char]27
 function C($r, $g, $b, $txt) { "$e[38;2;\${r};\${g};\${b}m$txt$e[0m" }
-$sep = C ${sr} ${sg} ${sb} ${psSafeLiteral(sepStr)}
-$dot = C ${sr} ${sg} ${sb} ${psSafeLiteral(dotStr)}
+$plainSep = ${psSafeLiteral(sepStr)}
+$plainDot = ${psSafeLiteral(dotStr)}
+${shellPresentation(state)}
 
 # 1. 模型与推理档位 (model.*)
-$rawName   = if ($data -and $data.model -and $data.model.display_name) { [string]$data.model.display_name } else { "Gemini" }
+$rawName   = [string]$data.model.display_name
 $cleanName = ($rawName -replace '\\s*\\([^)]+\\)\\s*$', '').Trim()
 $effortRaw = if ($data -and $data.model -and $data.model.effort) { [string]$data.model.effort } else { "" }
 $effortTxt = switch ($effortRaw.ToLower()) {
@@ -165,16 +110,16 @@ $effortTxt = switch ($effortRaw.ToLower()) {
     "low"    { "Low" }
     default  { $effortRaw }
 }
-$slugId = ($cleanName.ToLower() -replace '[^a-z0-9]+', '-').Trim('-')
+$slugId = [string]$data.model.id
 
 # 2. 上下文窗口与 Token 统计 (context_window.* / exceeds_200k_tokens)
 $ctxPct = if ($data -and $data.context_window -and $null -ne $data.context_window.used_percentage) {
     [math]::Round([double]$data.context_window.used_percentage)
-} else { 0 }
+} else { $null }
 
 $remPct = if ($data -and $data.context_window -and $null -ne $data.context_window.remaining_percentage) {
     [math]::Round([double]$data.context_window.remaining_percentage)
-} else { [math]::Max(0, 100 - $ctxPct) }
+} elseif ($null -ne $ctxPct) { [math]::Max(0, 100 - $ctxPct) } else { $null }
 
 $curUsage   = if ($data -and $data.context_window) { $data.context_window.current_usage } else { $null }
 $curIn      = Num ($curUsage.input_tokens)
@@ -187,9 +132,9 @@ $totIn  = if ($data -and $data.context_window) { Num $data.context_window.total_
 $totOut = if ($data -and $data.context_window) { Num $data.context_window.total_output_tokens } else { 0.0 }
 if ($curTokens -le 0) { $curTokens = $totIn + $totOut }
 
-$tokLabel    = Fmt-K $curTokens
-$totInLabel  = Fmt-K $totIn
-$totOutLabel = Fmt-K $totOut
+$tokLabel    = if ($null -ne $curUsage -or $null -ne $data.context_window.total_input_tokens) { Fmt-K $curTokens } else { '' }
+$totInLabel  = if ($null -ne $data.context_window.total_input_tokens) { Fmt-K $totIn } else { '--' }
+$totOutLabel = if ($null -ne $data.context_window.total_output_tokens) { Fmt-K $totOut } else { '--' }
 $exceedsTxt  = if ($data -and $data.exceeds_200k_tokens -eq $true) { ">200K" } else { "" }
 
 $ctxRing = if ($ctxPct -lt 15) { [System.Char]::ConvertFromUtf32(0xF0A9E) }
@@ -200,13 +145,14 @@ $ctxRing = if ($ctxPct -lt 15) { [System.Char]::ConvertFromUtf32(0xF0A9E) }
 
 # 3. 缓存命中率
 $promptTotal = $curIn + $curCRead + $curCCreate
-$hitPct = if ($promptTotal -gt 0) { [math]::Round(($curCRead / $promptTotal) * 100) } else { 0 }
+$hitPct = if ($promptTotal -gt 0) { [math]::Round(($curCRead / $promptTotal) * 100) } else { $null }
 
 # 4. 花费统计 (优先 cost.total_usd / cost.subagent_usd，缺失时自动按单价回退)
 $estCostVal  = ($totIn * $inputPricePerM + $totOut * $outputPricePerM) / 1000000.0
 $hasOfficial = ($costStrategy -eq "auto") -and ($data -and $data.cost -and $null -ne $data.cost.total_usd)
-$sessCostVal = if ($hasOfficial) { [double]$data.cost.total_usd } else { $estCostVal }
-$sessCostTxt = "\`$$($sessCostVal.ToString('0.00'))"
+$hasUsage = $null -ne $data.context_window.total_input_tokens -and $null -ne $data.context_window.total_output_tokens
+$sessCostVal = if ($hasOfficial) { [double]$data.cost.total_usd } elseif ($hasUsage) { $estCostVal } else { $null }
+$sessCostTxt = if ($null -ne $sessCostVal) { "\`$$($sessCostVal.ToString('0.00'))" } else { '--' }
 
 $subCostVal = if ($data -and $data.cost -and $null -ne $data.cost.subagent_usd) { [double]$data.cost.subagent_usd } else { 0.0 }
 $subCostTxt = if ($subCostVal -gt 0) { "+\`$$($subCostVal.ToString('0.00')) sub" } else { "" }
@@ -215,7 +161,7 @@ $todayStr   = Get-Date -Format "yyyy-MM-dd"
 $sessId     = if ($data -and $data.session_id) { [string]$data.session_id } else { "default" }
 $ledgerPath = "$baseDir\\daily_cost.json"
 $sessions   = @{}
-try {
+if (-not $Diagnostic) {
     if (Test-Path $ledgerPath) {
         $ledger = Get-Content $ledgerPath -Raw | ConvertFrom-Json
         if ($ledger.date -eq $todayStr -and $ledger.sessions) {
@@ -224,59 +170,24 @@ try {
             }
         }
     }
-} catch {}
+}
 $prevCost = if ($sessions.ContainsKey($sessId)) { [double]$sessions[$sessId] } else { 0.0 }
-$sessions[$sessId] = [math]::Max($prevCost, $sessCostVal)
+if ($null -ne $sessCostVal) { $sessions[$sessId] = [math]::Max($prevCost, $sessCostVal) }
 $todayCostVal = ($sessions.Values | Measure-Object -Sum).Sum
-try {
+if (-not $Diagnostic) {
     @{ date = $todayStr; sessions = $sessions } | ConvertTo-Json -Depth 5 | Set-Content $ledgerPath -Encoding UTF8
-} catch {}
-$todayCostTxt = "\`$$($todayCostVal.ToString('0.00')) today"
+}
+$todayCostTxt = if ($Diagnostic) { '' } else { "\`$$($todayCostVal.ToString('0.00')) today" }
 
 # 5. 配额窗口与账号信息 (quota.* / plan_tier / email)
-$quotaTxt = ""
-if ($data -and $data.quota) {
-    $qParts = @()
-    foreach ($qp in $data.quota.PSObject.Properties) {
-        $qv = $qp.Value
-        if ($qv.disabled -eq $true) { continue }
-        if ($null -ne $qv.remaining_fraction) {
-            $pct = [math]::Round([double]$qv.remaining_fraction * 100)
-            $filled = [math]::Max(0, [math]::Min(6, [math]::Round($pct / 16.6)))
-            $bar = ("━" * $filled) + ("─" * (6 - $filled))
-            $rStr = ""
-            if ($qv.reset_time) {
-                try {
-                    $dt = [DateTime]::Parse([string]$qv.reset_time).ToLocalTime()
-                    $rStr = " · " + $dt.ToString("MM-dd HH:mm")
-                } catch {}
-            }
-            $qParts += "$bar $pct%$rStr"
-        }
-    }
-    if ($qParts.Count -gt 0) { $quotaTxt = $qParts[0] }
-}
+${agyQuota(state.quotaPool)}
 
 $accountTxt = ""
 if ($data -and $data.plan_tier) { $accountTxt = [string]$data.plan_tier }
 elseif ($data -and $data.email) { $accountTxt = [string]$data.email }
 
 # 6. 运行状态、子代理、后台任务、产物与排队
-$agentState = if ($data -and $data.agent_state) { [string]$data.agent_state } else { "idle" }
-$stateTxt = if ($data -and $data.tool_confirmation_pending -eq $true) {
-    "CONFIRM!"
-} else {
-    switch ($agentState.ToLower()) {
-        "idle"           { "READY" }
-        "working"        { "WORKING" }
-        "tool_use"       { "TOOL" }
-        "reviewing"      { "REVIEW" }
-        "authenticating" { "AUTH" }
-        "initializing"   { "INIT" }
-        "error"          { "ERROR" }
-        default          { $agentState.ToUpper() }
-    }
-}
+${agyActivity}
 
 $agentNameTxt = if ($data -and $data.agent -and $data.agent.name) { "@" + [string]$data.agent.name } else { "" }
 
@@ -294,16 +205,16 @@ $pendingTxt  = if ($data -and $null -ne $data.pending_input_count -and [int]$dat
 $statePath = "$baseDir\\turn_state.json"
 $nowUnix   = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0
 $st = $null
-try {
+if (-not $Diagnostic) {
     if (Test-Path $statePath) { $st = Get-Content $statePath -Raw | ConvertFrom-Json }
-} catch {}
+}
 
 $lastDur  = if ($st -and $st.session_id -eq $sessId -and $null -ne $st.last_dur)  { [double]$st.last_dur }  else { $null }
 $lastTps  = if ($st -and $st.session_id -eq $sessId -and $null -ne $st.last_tps)  { [double]$st.last_tps }  else { $null }
 $startTs  = if ($st -and $st.session_id -eq $sessId -and $null -ne $st.start_ts)  { [double]$st.start_ts }  else { $null }
 $startOut = if ($st -and $st.session_id -eq $sessId -and $null -ne $st.start_out) { [double]$st.start_out } else { $totOut }
 
-if ($agentState -ne "idle") {
+if (-not $Diagnostic -and $agentState -and $agentState -ne "idle") {
     if ($null -eq $startTs) {
         $startTs  = $nowUnix
         $startOut = $totOut
@@ -322,7 +233,7 @@ if ($agentState -ne "idle") {
     $startTs = $null
 }
 
-try {
+if (-not $Diagnostic) {
     @{
         session_id = $sessId
         start_ts   = $startTs
@@ -330,23 +241,23 @@ try {
         last_dur   = $lastDur
         last_tps   = $lastTps
     } | ConvertTo-Json | Set-Content $statePath -Encoding UTF8
-} catch {}
+}
 
 $durText = if ($null -ne $lastDur) { "$([math]::Round($lastDur, 1))s" } else { "--s" }
 $tpsText = if ($null -ne $lastTps -and $lastTps -gt 0) { "$([math]::Round($lastTps)) tok/s" } else { "-- tok/s" }
 
 # 8. 工作区、VCS、执行模式、沙盒、Vim、标题与版本
-$workDir  = if ($data -and $data.workspace -and $data.workspace.current_dir) { [string]$data.workspace.current_dir } elseif ($data -and $data.cwd) { [string]$data.cwd } else { (Get-Location).Path }
-$dirName  = Split-Path -Leaf $workDir
+$workDir  = if ($data.workspace.current_dir) { [string]$data.workspace.current_dir } else { [string]$data.cwd }
+$dirName  = if ($workDir) { Split-Path -Leaf $workDir } else { '' }
 $projName = if ($data -and $data.workspace -and $data.workspace.project_dir) { Split-Path -Leaf ([string]$data.workspace.project_dir) } else { "" }
 
-$vcsText = ""
+$vcsText = ""; $gitDiff = ''
 $vcsType = if ($data -and $data.vcs -and $data.vcs.type) { [string]$data.vcs.type } else { "" }
 if ($vcsType -eq "git" -or [string]::IsNullOrEmpty($vcsType)) {
-    $branchRaw = git -C $workDir rev-parse --abbrev-ref HEAD 2>$null
-    if ($LASTEXITCODE -eq 0 -and $branchRaw) {
+    ${state.modules.some(m => m.row > 0 && ['vcsBranch', 'gitDiff'].includes(m.id)) || (state.oscTitleSync && state.titleItems.some(t => t.enabled && t.id === 'vcsBranch')) ? shellGit : "$gitBranch = ''"}
+    if ($gitBranch) {
         $prefix = if ($vcsType) { "\${vcsType}:" } else { "" }
-        $vcsText = "$prefix$branchRaw"
+        $vcsText = "$prefix$gitBranch"
     }
 } elseif ($vcsType) {
     $vcsText = $vcsType
@@ -357,7 +268,8 @@ $sandboxTxt = if ($data -and $data.sandbox -and $data.sandbox.enabled -eq $true)
 $vimTxt     = if ($data -and $data.vim -and $data.vim.mode) { [string]$data.vim.mode } else { "" }
 
 $titleTxt = ""
-if ($data -and $data.conversation_title) {
+if (${psSafeLiteral(state.agyCustomTitle)}) { $titleTxt = ${psSafeLiteral(state.agyCustomTitle)} }
+elseif ($data -and $data.conversation_title) {
     $t = [string]$data.conversation_title
     $titleTxt = if ($t.Length -gt 24) { $t.Substring(0, 22) + "…" } else { $t }
 } elseif ($data -and $data.conversation_id) {
@@ -393,7 +305,7 @@ ${(() => {
   return `$titleExprs = @(
 ${exprLines}
 ) | Where-Object { -not [string]::IsNullOrEmpty($_) }
-if ($titleExprs.Count -gt 0) {
+if (-not $Diagnostic -and $titleExprs.Count -gt 0) {
     try {
         $winTitle = $titleExprs -join " · "
         [System.IO.File]::WriteAllText("\\\\.\\CONOUT$", "$([char]27)]0;$winTitle$([char]7)", [System.Text.Encoding]::UTF8)
@@ -402,12 +314,12 @@ if ($titleExprs.Count -gt 0) {
 })()}
 
 # 组装输出行
-$parts1 = @()
-${l1Code}
-if ($parts1.Count -gt 0) { Write-Output (Fit-AnsiLine ($parts1 -join "") $termWidth) }
+$parts1 = ${l1Code}
+$line1 = Render-Row $parts1 $termWidth
+if ($line1) { [Console]::WriteLine($line1) }
 
-$parts2 = @()
-${l2Code}
-if ($parts2.Count -gt 0) { Write-Output (Fit-AnsiLine ($parts2 -join "") $termWidth) }
+$parts2 = ${l2Code}
+$line2 = Render-Row $parts2 $termWidth
+if ($line2) { [Console]::WriteLine($line2) }
 `
 }

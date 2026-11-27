@@ -8,8 +8,16 @@ import {
   codexTitles,
 } from './catalog'
 import { generateAgyScript } from './agy-script'
+import { generateAgyTitleScript } from './agy-title-script'
 import { generateClaudeScript } from './claude-script'
 import { generateCodexScript } from './codex-script'
+import { extraModules } from './extra-modules'
+import {
+  defaultPresentation,
+  validThresholds,
+  barStyles,
+  type Presentation,
+} from './presentation'
 
 export interface StatusModule {
   id: string
@@ -21,6 +29,7 @@ export interface StatusModule {
   showIcon: boolean
   hex: string
   color: string
+  priority?: number
 }
 
 export interface TitleItem {
@@ -31,6 +40,10 @@ export interface TitleItem {
 }
 
 export interface Draft {
+  presentation: Presentation
+  quotaPool: 'auto' | 'all' | 'gemini' | '3p' | 'gemini-argon-wtu'
+  agyTitleMode: 'native' | 'osc' | 'unmanaged'
+  agyCustomTitle: string
   modules: StatusModule[]
   native: string[]
   titleItems: TitleItem[]
@@ -55,6 +68,8 @@ export interface Draft {
   gap: number
   sim: {
     model: string
+    modelId: string
+    scenario: 'normal' | 'missing' | 'cold' | 'expired'
     folder: string
     branch: string
     effort: string
@@ -118,11 +133,23 @@ export const nativeFields = [
 ]
 
 const modulesByCli = {
-  agy: agyModules,
-  claude: claudeModules,
-  codex: codexModules,
+  agy: [...agyModules, ...extraModules.agy],
+  claude: [...claudeModules, ...extraModules.claude],
+  codex: [...codexModules, ...extraModules.codex],
 }
-const titlesByCli = { agy: agyTitles, claude: claudeTitles, codex: codexTitles }
+const titlesByCli = {
+  agy: agyTitles,
+  claude: [
+    ...claudeTitles,
+    {
+      id: 'sessionName',
+      name: '会话名称',
+      desc: '手动或自动会话名称',
+      enabled: false,
+    },
+  ],
+  codex: codexTitles,
+}
 const simulationModels = {
   agy: 'Gemini 4 Neon',
   claude: 'Claude Sonnet 4.6',
@@ -131,6 +158,10 @@ const simulationModels = {
 
 export function defaultDraft(cli: Cli): Draft {
   return {
+    presentation: { ...defaultPresentation, modelThresholds: [] },
+    quotaPool: 'auto',
+    agyTitleMode: 'native',
+    agyCustomTitle: '',
     modules: modulesByCli[cli],
     native: nativeDefaults,
     titleItems: titlesByCli[cli],
@@ -155,6 +186,12 @@ export function defaultDraft(cli: Cli): Draft {
     gap: 1,
     sim: {
       model: simulationModels[cli],
+      scenario: 'normal',
+      modelId: {
+        agy: 'gemini-4-neon',
+        claude: 'claude-sonnet-4-6',
+        codex: 'gpt-6.2-sol',
+      }[cli],
       folder: 'my-workspace',
       branch: 'main',
       effort: 'High',
@@ -179,7 +216,7 @@ export function readDraft(cli: Cli, text: string | null): Draft {
   const saved = JSON.parse(text) as Draft
   const modules = new Map(defaults.modules.map(module => [module.id, module]))
   const titles = new Map(defaults.titleItems.map(item => [item.id, item]))
-  const draft = {
+  const draft: Draft = {
     ...defaults,
     ...saved,
     modules: saved.modules.map(input => {
@@ -192,6 +229,7 @@ export function readDraft(cli: Cli, text: string | null): Draft {
         color: input.color,
         hex: input.hex,
         showIcon: input.showIcon,
+        priority: input.priority,
       }
     }),
     titleItems: saved.titleItems.map(input => {
@@ -202,6 +240,13 @@ export function readDraft(cli: Cli, text: string | null): Draft {
     }),
     native: saved.native.filter(id => nativeFields.includes(id)),
     sim: { ...defaults.sim, ...saved.sim },
+    presentation: saved.presentation ?? {
+      ...defaultPresentation,
+      healthColors: false,
+      adaptiveLayout: false,
+    },
+    agyTitleMode:
+      saved.agyTitleMode ?? (saved.oscTitleSync ? 'osc' : 'unmanaged'),
   }
   const colors = [
     draft.sepColor,
@@ -209,9 +254,33 @@ export function readDraft(cli: Cli, text: string | null): Draft {
     ...draft.modules.map(module => module.color),
   ]
   if (
+    !validThresholds(draft.presentation) ||
+    !['normal', 'missing', 'cold', 'expired'].includes(draft.sim.scenario) ||
+    !(draft.presentation.barStyle in barStyles) ||
+    typeof draft.presentation.healthColors !== 'boolean' ||
+    typeof draft.presentation.adaptiveLayout !== 'boolean' ||
+    !['auto', 'all', 'gemini', '3p', 'gemini-argon-wtu'].includes(
+      draft.quotaPool
+    ) ||
+    !['native', 'osc', 'unmanaged'].includes(draft.agyTitleMode) ||
+    typeof draft.agyCustomTitle !== 'string' ||
+    draft.agyCustomTitle.length > 200 ||
+    /\p{Cc}/u.test(draft.agyCustomTitle) ||
+    !Array.isArray(draft.presentation.modelThresholds) ||
+    draft.presentation.modelThresholds.some(
+      entry =>
+        !entry.model ||
+        /\p{Cc}/u.test(entry.model) ||
+        !validThresholds(entry.thresholds)
+    ) ||
+    new Set(draft.presentation.modelThresholds.map(entry => entry.model))
+      .size !== draft.presentation.modelThresholds.length ||
     colors.some(color => !/^#[0-9a-f]{6}$/i.test(color)) ||
     draft.modules.some(
-      module => ![0, 1, 2].includes(module.row) || !validIcon(module.hex)
+      module =>
+        ![0, 1, 2].includes(module.row) ||
+        !validIcon(module.hex) ||
+        (module.priority !== undefined && ![0, 1, 2].includes(module.priority))
     ) ||
     ![draft.sepPad, draft.gap].every(pad => [0, 1, 2, 3].includes(pad)) ||
     !['auto', 'estimate'].includes(draft.costSource) ||
@@ -272,6 +341,7 @@ const bottomPresets = {
         'artifactCount',
         'folder',
         'vcsBranch',
+        'gitDiff',
         'cycleMode',
         'sandbox',
         'vimMode',
@@ -288,8 +358,25 @@ const bottomPresets = {
         'sessCost',
         'todayCost',
         'spendLimit',
+        'limit5h',
+        'limitWeekly',
+        'cacheState',
       ],
-      ['linesDiff', 'duration', 'folder', 'gitBranch', 'vimMode', 'agentName'],
+      [
+        'effort',
+        'fastMode',
+        'thinking',
+        'sessionName',
+        'pullRequest',
+        'cacheMiss',
+        'linesDiff',
+        'duration',
+        'folder',
+        'gitBranch',
+        'gitDiff',
+        'vimMode',
+        'agentName',
+      ],
     ],
   },
   codex: {
@@ -304,6 +391,8 @@ const bottomPresets = {
         'tokens',
         'sessCost',
         'todayCost',
+        'cacheHit',
+        'cacheTokens',
       ],
     ],
   },
@@ -405,11 +494,18 @@ export function generateOutput(cli: Cli, draft: Draft, configPath?: string) {
     cli,
     mode: cli === 'codex' ? draft.mode : 'shell',
     script: null,
+    titleScript:
+      cli === 'agy' && draft.agyTitleMode === 'native'
+        ? generateAgyTitleScript(draft)
+        : null,
+    agyTitleMode: cli === 'agy' ? draft.agyTitleMode : null,
     statusFields: draft.native,
     useColors: draft.useColors,
     titleFields:
       cli === 'codex' && draft.exportTitle ? titles.map(item => item.id) : null,
-    oscTitle: draft.oscTitleSync && titles.length > 0,
+    oscTitle:
+      (cli === 'agy' ? draft.agyTitleMode === 'osc' : draft.oscTitleSync) &&
+      titles.length > 0,
     padding: draft.padding,
     refreshInterval: draft.refreshInterval,
     hideVimIndicator: draft.hideVimIndicator,
@@ -493,6 +589,22 @@ export function generateOutput(cli: Cli, draft: Draft, configPath?: string) {
         JSON.stringify(
           {
             statusLine,
+            ...(cli === 'agy' &&
+              draft.agyTitleMode !== 'unmanaged' && {
+                title:
+                  draft.agyTitleMode === 'native'
+                    ? {
+                        type: 'command',
+                        command: wrapperPath
+                          .replace(
+                            'statusline-studio.cmd',
+                            'statusline-studio-title.cmd'
+                          )
+                          .replace(/[ \t^&|<>()]/g, '^$&'),
+                        enabled: true,
+                      }
+                    : { enabled: false },
+              }),
             ...(cli === 'claude' &&
               request.oscTitle && {
                 env: { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' },
@@ -507,11 +619,19 @@ export function generateOutput(cli: Cli, draft: Draft, configPath?: string) {
       language: 'text',
       text: wrapper,
     })
-    if (cli === 'agy' && !request.oscTitle) {
+    if (request.titleScript) {
       sources.push({
-        name: 'title.txt',
+        name: 'statusline-studio-title.ps1',
+        language: 'powershell',
+        text: request.titleScript,
+      })
+      sources.push({
+        name: 'statusline-studio-title.cmd',
         language: 'text',
-        text: ['/title', ...titles.map(item => item.name)].join('\n') + '\n',
+        text: wrapper.replaceAll(
+          'statusline-studio.ps1',
+          'statusline-studio-title.ps1'
+        ),
       })
     }
   }

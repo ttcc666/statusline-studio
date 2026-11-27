@@ -22,6 +22,8 @@ const SERVER: &str = "statusline_studio";
 const PYTHON_SCRIPT: &str = "statusline_studio_mcp.py";
 const POWERSHELL_SCRIPT: &str = "statusline-studio.ps1";
 const CMD_SCRIPT: &str = "statusline-studio.cmd";
+const TITLE_SCRIPT: &str = "statusline-studio-title.ps1";
+const TITLE_WRAPPER: &str = "statusline-studio-title.cmd";
 const CLAUDE_TITLE: &str = "CLAUDE_CODE_DISABLE_TERMINAL_TITLE";
 const WRAPPER: &str = "@echo off\r\nif exist \"%ProgramFiles%\\PowerShell\\7\\pwsh.exe\" (\r\n  \"%ProgramFiles%\\PowerShell\\7\\pwsh.exe\" -NoProfile -ExecutionPolicy Bypass -File \"%~dp0statusline-studio.ps1\"\r\n) else (\r\n  \"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -ExecutionPolicy Bypass -File \"%~dp0statusline-studio.ps1\"\r\n)\r\n";
 
@@ -34,7 +36,7 @@ pub enum Cli {
 }
 
 impl Cli {
-    fn key(self) -> &'static str {
+    pub(super) fn key(self) -> &'static str {
         match self {
             Self::Agy => "agy",
             Self::Claude => "claude",
@@ -42,7 +44,7 @@ impl Cli {
         }
     }
 
-    fn config(self, home: &Path) -> PathBuf {
+    pub(super) fn config(self, home: &Path) -> PathBuf {
         let (override_var, directory, filename) = match self {
             Self::Agy => (None, ".gemini/antigravity-cli", "settings.json"),
             Self::Claude => (Some("CLAUDE_CONFIG_DIR"), ".claude", "settings.json"),
@@ -65,12 +67,22 @@ pub enum Mode {
     TitleOnly,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AgyTitleMode {
+    Native,
+    Osc,
+    Unmanaged,
+}
+
 #[derive(Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DeployRequest {
     cli: Cli,
     mode: Mode,
     script: Option<String>,
+    title_script: Option<String>,
+    agy_title_mode: Option<AgyTitleMode>,
     status_fields: Vec<String>,
     use_colors: bool,
     title_fields: Option<Vec<String>>,
@@ -123,6 +135,10 @@ struct Backup {
     previous: Option<String>,
     files: Vec<FileChange>,
     original_title: Option<OriginalValue>,
+    #[serde(default)]
+    original_agy_title: Option<OriginalValue>,
+    #[serde(default)]
+    managed_agy_title: Option<Json>,
 }
 
 struct Prepared {
@@ -138,7 +154,7 @@ fn io_at<T>(path: &Path, result: io::Result<T>) -> Result<T> {
     result.map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn read_file(path: &Path) -> Result<Option<Vec<u8>>> {
+pub(super) fn read_file(path: &Path) -> Result<Option<Vec<u8>>> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
             io_at(path, fs::read(path)).map(Some)
@@ -158,7 +174,7 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
         .transpose()
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().expect("application paths have a parent");
     io_at(parent, fs::create_dir_all(parent))?;
     let mut staged = io_at(parent, NamedTempFile::new_in(parent))?;
@@ -179,7 +195,7 @@ fn write_json(path: &Path, data: &impl Serialize) -> Result<()> {
     atomic_write(path, &bytes)
 }
 
-fn locations(app: &AppHandle, cli: Cli) -> Result<(PathBuf, PathBuf)> {
+pub(super) fn locations(app: &AppHandle, cli: Cli) -> Result<(PathBuf, PathBuf)> {
     let dirs = app.path();
     let home = dirs.home_dir().map_err(|error| error.to_string())?;
     let data = dirs
@@ -249,12 +265,14 @@ fn parse_settings(path: &Path, bytes: Option<&[u8]>) -> Result<Map<String, Json>
     })
 }
 
-fn statusline_paths(config: &Path) -> [PathBuf; 4] {
+fn statusline_paths(config: &Path) -> [PathBuf; 6] {
     [
         config.to_path_buf(),
         config.with_file_name(POWERSHELL_SCRIPT),
         config.with_file_name(CMD_SCRIPT),
         config.with_file_name(PYTHON_SCRIPT),
+        config.with_file_name(TITLE_SCRIPT),
+        config.with_file_name(TITLE_WRAPPER),
     ]
 }
 
@@ -528,6 +546,86 @@ fn codex_config(
     Ok(doc.to_string().into_bytes())
 }
 
+pub(super) fn wrapper_command(path: &Path, cli: Cli) -> Result<String> {
+    let wrapper = path.to_str().ok_or("The wrapper path must be Unicode")?;
+    if wrapper.contains(['%', '!', '"', '\r', '\n']) {
+        return Err("The wrapper path contains unsupported cmd.exe characters".into());
+    }
+    if cli != Cli::Agy {
+        return Ok(format!("\"{wrapper}\""));
+    }
+    let mut escaped = String::new();
+    for character in wrapper.chars() {
+        if " \t^&|<>()".contains(character) {
+            escaped.push('^');
+        }
+        escaped.push(character);
+    }
+    Ok(escaped)
+}
+
+fn agy_title_config(
+    request: &DeployRequest,
+    path: &Path,
+    bytes: &[u8],
+    changes: &mut Vec<Change>,
+    original: &mut Option<OriginalValue>,
+    managed: &mut Option<Json>,
+) -> Result<Vec<u8>> {
+    let Some(mode) = request.agy_title_mode else {
+        return Ok(bytes.to_vec());
+    };
+    let mut settings = parse_settings(path, Some(bytes))?;
+    let old = settings.get("title").cloned();
+    if mode == AgyTitleMode::Unmanaged {
+        if managed.is_some() && old == *managed {
+            match original.take() {
+                Some(OriginalValue::Present(value)) => {
+                    settings.insert("title".into(), value);
+                }
+                Some(OriginalValue::Absent) => {
+                    settings.remove("title");
+                }
+                None => {}
+            }
+        }
+        *original = None;
+        *managed = None;
+    } else {
+        if managed.is_none() || old != *managed {
+            *original = Some(
+                old.clone()
+                    .map_or(OriginalValue::Absent, OriginalValue::Present),
+            );
+        }
+        let title = settings.entry("title").or_insert_with(|| json!({}));
+        let title = title
+            .as_object_mut()
+            .ok_or("settings.json: title must be an object")?;
+        title.insert("enabled".into(), json!(mode == AgyTitleMode::Native));
+        if mode == AgyTitleMode::Native {
+            title.insert("type".into(), json!("command"));
+            title.insert(
+                "command".into(),
+                json!(wrapper_command(
+                    &path.with_file_name(TITLE_WRAPPER),
+                    Cli::Agy
+                )?),
+            );
+        }
+        *managed = settings.get("title").cloned();
+    }
+    if old.as_ref() != settings.get("title") {
+        changes.push(change(
+            path,
+            "title",
+            old.map(|value| value.to_string()),
+            settings.get("title").map(ToString::to_string),
+        ));
+    }
+    serde_json::to_vec_pretty(&settings).map_err(|error| error.to_string())
+}
+
 fn shell_config(
     request: &DeployRequest,
     path: &Path,
@@ -536,28 +634,13 @@ fn shell_config(
     original_title: &mut Option<OriginalValue>,
 ) -> Result<Vec<u8>> {
     let mut settings = parse_settings(path, bytes)?;
-    let wrapper = path.with_file_name(CMD_SCRIPT);
-    let wrapper = wrapper
-        .to_str()
-        .ok_or("The statusline wrapper path must be Unicode")?;
-    if wrapper.contains(['%', '!', '"', '\r', '\n']) {
-        return Err("The statusline wrapper path contains unsupported cmd.exe characters".into());
+    if request.mode == Mode::TitleOnly {
+        return serde_json::to_vec_pretty(&settings).map_err(|error| error.to_string());
     }
     // agy passes the command through Go's argument quoting to cmd /c.
     // Embedded double quotes become literal \" sequences, so escape cmd
     // metacharacters without adding quotes to the path.
-    let command = if request.cli == Cli::Agy {
-        let mut escaped = String::new();
-        for character in wrapper.chars() {
-            if " \t^&|<>()".contains(character) {
-                escaped.push('^');
-            }
-            escaped.push(character);
-        }
-        escaped
-    } else {
-        format!("\"{wrapper}\"")
-    };
+    let command = wrapper_command(&path.with_file_name(CMD_SCRIPT), request.cli)?;
     let status = settings.entry("statusLine").or_insert_with(|| json!({}));
     let before = status.clone();
     let status = status
@@ -693,21 +776,46 @@ fn check_mcp_requirements() -> Result<()> {
 }
 
 fn prepare(request: DeployRequest, config: &Path, data: &Path) -> Result<(Backup, Vec<Change>)> {
+    let existing_shell = if request.cli == Cli::Agy && request.mode == Mode::TitleOnly {
+        read_file(&config.with_file_name(POWERSHELL_SCRIPT))?
+    } else {
+        None
+    };
+    if let Some(script) = &existing_shell {
+        if String::from_utf8_lossy(script).contains("CONOUT$") {
+            return Err("The statusline script still emits OSC titles. Review and apply the complete native-title configuration first.".into());
+        }
+    }
     if request.cli == Cli::Codex && request.mode == Mode::Shell
-        || request.cli != Cli::Codex && request.mode != Mode::Shell
-        || request.mode == Mode::TitleOnly && request.title_fields.is_none()
+        || request.cli == Cli::Claude && request.mode != Mode::Shell
+        || request.cli == Cli::Agy && !matches!(request.mode, Mode::Shell | Mode::TitleOnly)
+        || request.mode == Mode::TitleOnly
+            && request.cli == Cli::Codex
+            && request.title_fields.is_none()
+        || request.mode == Mode::TitleOnly
+            && request.cli == Cli::Agy
+            && request.agy_title_mode != Some(AgyTitleMode::Native)
+        || request.cli == Cli::Agy
+            && request.agy_title_mode == Some(AgyTitleMode::Native)
+            && request.osc_title
     {
         return Err("Invalid statusline mode for this CLI".into());
     }
     let previous = latest(data)?;
-    let mut original_title = if let Some(id) = &previous {
-        load_backup(data, id)?.original_title
-    } else {
-        None
-    };
+    let (mut original_title, mut original_agy_title, mut managed_agy_title) =
+        if let Some(id) = &previous {
+            let backup = load_backup(data, id)?;
+            (
+                backup.original_title,
+                backup.original_agy_title,
+                backup.managed_agy_title,
+            )
+        } else {
+            (None, None, None)
+        };
     let before = read_file(config)?;
     let mut changes = Vec::new();
-    let after = if request.cli == Cli::Codex {
+    let mut after = if request.cli == Cli::Codex {
         codex_config(&request, config, before.as_deref(), &mut changes)?
     } else {
         shell_config(
@@ -718,8 +826,49 @@ fn prepare(request: DeployRequest, config: &Path, data: &Path) -> Result<(Backup
             &mut original_title,
         )?
     };
+    if request.cli == Cli::Agy {
+        after = agy_title_config(
+            &request,
+            config,
+            &after,
+            &mut changes,
+            &mut original_agy_title,
+            &mut managed_agy_title,
+        )?;
+    }
     let config_changed = !changes.is_empty() || before.is_none();
     let mut files = Vec::new();
+    if let Some(bytes) = existing_shell {
+        // Snapshot-only dependency: set_file skips identical before/after bytes.
+        files.push(FileChange {
+            path: config.with_file_name(POWERSHELL_SCRIPT),
+            before: Some(bytes.clone()),
+            after: bytes,
+        });
+    }
+    if request.cli == Cli::Agy && request.agy_title_mode == Some(AgyTitleMode::Native) {
+        let script = request
+            .title_script
+            .as_deref()
+            .filter(|script| !script.trim().is_empty())
+            .ok_or("The generated title script is empty")?;
+        let mut encoded = b"\xef\xbb\xbf".to_vec();
+        encoded.extend(script.as_bytes());
+        add_file(
+            &mut files,
+            &mut changes,
+            config.with_file_name(TITLE_SCRIPT),
+            encoded,
+        )?;
+        add_file(
+            &mut files,
+            &mut changes,
+            config.with_file_name(TITLE_WRAPPER),
+            WRAPPER
+                .replace(POWERSHELL_SCRIPT, TITLE_SCRIPT)
+                .into_bytes(),
+        )?;
+    }
     if matches!(request.mode, Mode::Shell | Mode::Mcp) {
         let script = request
             .script
@@ -771,6 +920,8 @@ fn prepare(request: DeployRequest, config: &Path, data: &Path) -> Result<(Backup
             previous,
             files,
             original_title,
+            original_agy_title,
+            managed_agy_title,
         },
         changes,
     ))
@@ -996,6 +1147,8 @@ mod tests {
             cli,
             mode,
             script: Some("fixture".into()),
+            title_script: None,
+            agy_title_mode: None,
             status_fields: vec!["model".into()],
             use_colors: false,
             title_fields: Some(vec!["project".into()]),
@@ -1004,6 +1157,163 @@ mod tests {
             refresh_interval: 0,
             hide_vim_indicator: false,
         }
+    }
+
+    #[test]
+    fn agy_title_only_round_trip_preserves_statusline_and_restores_files() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("settings.json");
+        let original = br#"{"statusLine":{"command":"third-party","enabled":false},"title":{"enabled":false,"custom":"kept"},"unrelated":42}"#;
+        fs::write(&config, original).unwrap();
+        fs::write(config.with_file_name(POWERSHELL_SCRIPT), "untouched").unwrap();
+        let mut request = request(Cli::Agy, Mode::TitleOnly);
+        request.agy_title_mode = Some(AgyTitleMode::Native);
+        request.title_script = Some("[Console]::WriteLine('title')".into());
+        request.script = None;
+        let (backup, changes) = prepare(request, &config, &root.path().join("backups")).unwrap();
+        assert_eq!(backup.files.len(), 4);
+        assert!(backup
+            .files
+            .iter()
+            .all(|file| !file.path.ends_with(CMD_SCRIPT)));
+        let shell = backup
+            .files
+            .iter()
+            .find(|file| file.path.ends_with(POWERSHELL_SCRIPT))
+            .unwrap();
+        assert_eq!(shell.before.as_deref(), Some(shell.after.as_slice()));
+        assert!(changes
+            .iter()
+            .all(|change| !change.path.ends_with(POWERSHELL_SCRIPT)));
+        assert!(changes.iter().any(|item| item.key == "title"));
+        let files: Vec<_> = backup.files.iter().collect();
+        commit_files(&files, true, root.path(), || Ok(())).unwrap();
+        let settings = parse_settings(&config, Some(&fs::read(&config).unwrap())).unwrap();
+        assert_eq!(
+            settings["statusLine"],
+            json!({"command":"third-party","enabled":false})
+        );
+        assert_eq!(settings["title"]["custom"], "kept");
+        assert_eq!(settings["title"]["enabled"], true);
+        assert_eq!(
+            settings["title"]["command"],
+            wrapper_command(&config.with_file_name(TITLE_WRAPPER), Cli::Agy).unwrap()
+        );
+        assert_eq!(
+            fs::read_to_string(config.with_file_name(POWERSHELL_SCRIPT)).unwrap(),
+            "untouched"
+        );
+        check_snapshot(&backup.files, true).unwrap();
+        commit_files(
+            &files.into_iter().rev().collect::<Vec<_>>(),
+            false,
+            root.path(),
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&config).unwrap(), original);
+        assert!(!config.with_file_name(TITLE_SCRIPT).exists());
+        assert!(!config.with_file_name(TITLE_WRAPPER).exists());
+        fs::write(
+            config.with_file_name(POWERSHELL_SCRIPT),
+            "WriteAllText('CONOUT$', 'OSC')",
+        )
+        .unwrap();
+        let mut request = super::tests::request(Cli::Agy, Mode::TitleOnly);
+        request.agy_title_mode = Some(AgyTitleMode::Native);
+        request.title_script = Some("title".into());
+        assert!(prepare(request, &config, root.path())
+            .err()
+            .unwrap()
+            .contains("still emits OSC"));
+    }
+
+    #[test]
+    fn agy_native_osc_unmanaged_restores_absent_disabled_and_third_party_titles() {
+        let path = Path::new("fixture/settings.json");
+        for prior in [
+            None,
+            Some(json!({"enabled":false})),
+            Some(json!({"type":"command","command":"third-party","enabled":true})),
+        ] {
+            let mut original = None;
+            let mut managed = None;
+            let mut settings = json!({"other":true});
+            if let Some(value) = &prior {
+                settings["title"] = value.clone();
+            }
+            let mut request = request(Cli::Agy, Mode::Shell);
+            request.agy_title_mode = Some(AgyTitleMode::Native);
+            let native = agy_title_config(
+                &request,
+                path,
+                settings.to_string().as_bytes(),
+                &mut Vec::new(),
+                &mut original,
+                &mut managed,
+            )
+            .unwrap();
+            request.agy_title_mode = Some(AgyTitleMode::Osc);
+            let osc = agy_title_config(
+                &request,
+                path,
+                &native,
+                &mut Vec::new(),
+                &mut original,
+                &mut managed,
+            )
+            .unwrap();
+            assert_eq!(
+                parse_settings(path, Some(&osc)).unwrap()["title"]["enabled"],
+                false
+            );
+            request.agy_title_mode = Some(AgyTitleMode::Unmanaged);
+            let restored = agy_title_config(
+                &request,
+                path,
+                &osc,
+                &mut Vec::new(),
+                &mut original,
+                &mut managed,
+            )
+            .unwrap();
+            assert_eq!(
+                parse_settings(path, Some(&restored)).unwrap().get("title"),
+                prior.as_ref()
+            );
+            assert!(original.is_none());
+            assert!(managed.is_none());
+        }
+    }
+
+    #[test]
+    fn agy_unmanaged_keeps_external_title_edits_and_rejects_competing_title_modes() {
+        let path = Path::new("fixture/settings.json");
+        let mut request = request(Cli::Agy, Mode::Shell);
+        request.agy_title_mode = Some(AgyTitleMode::Unmanaged);
+        let mut original = Some(OriginalValue::Absent);
+        let mut managed = Some(json!({"command":"owned"}));
+        let output = agy_title_config(
+            &request,
+            path,
+            br#"{"title":{"command":"external"}}"#,
+            &mut Vec::new(),
+            &mut original,
+            &mut managed,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_settings(path, Some(&output)).unwrap()["title"]["command"],
+            "external"
+        );
+        request.agy_title_mode = Some(AgyTitleMode::Native);
+        request.osc_title = true;
+        let root = tempfile::tempdir().unwrap();
+        assert!(prepare(request, &root.path().join("settings.json"), root.path()).is_err());
+        let old: Backup =
+            serde_json::from_str(r#"{"previous":null,"files":[],"original_title":null}"#).unwrap();
+        assert!(old.original_agy_title.is_none());
+        assert!(old.managed_agy_title.is_none());
     }
 
     #[test]

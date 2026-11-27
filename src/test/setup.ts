@@ -50,6 +50,10 @@ vi.mock('@/lib/tauri-bindings', () => ({
         backupPath: null,
       },
     }),
+    diagnoseStatusline: vi.fn(),
+    runStatuslineDiagnostic: vi.fn(),
+    captureStatusline: vi.fn(),
+    exportStatuslineSource: vi.fn(),
   },
   unwrapResult: vi.fn((result: { status: string; data?: unknown }) => {
     if (result.status === 'ok') return result.data

@@ -28,6 +28,7 @@ import {
   type StatusModule,
 } from '@/lib/statusline/model'
 import { iconGlyph } from '@/lib/statusline/preview'
+import { modulePriority } from '@/lib/statusline/presentation'
 import { ColorField, ReorderList, TextField, ToggleField } from './Fields'
 import { cn } from '@/lib/utils'
 
@@ -292,6 +293,24 @@ export function ModuleFields({
               <div className="truncate text-sm font-medium">
                 {fieldName(item)}
               </div>
+              {!mcp && draft.presentation.adaptiveLayout && (
+                <select
+                  className="mt-1 max-w-full rounded border bg-background text-xs"
+                  aria-label={`${fieldName(item)} · ${t('studio.priority')}`}
+                  value={modulePriority(item)}
+                  onChange={event =>
+                    changeModule(item.id, {
+                      priority: Number(event.target.value),
+                    })
+                  }
+                >
+                  {[0, 1, 2].map(priority => (
+                    <option key={priority} value={priority}>
+                      {t('studio.priority')} {priority}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             {mcp ? (
               <Checkbox

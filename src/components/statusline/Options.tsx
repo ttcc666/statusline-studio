@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { FieldGroup } from '@/components/ui/field'
 import type { Cli } from '@/lib/tauri-bindings'
 import type { Draft } from '@/lib/statusline/model'
+import { PresentationFields } from './PresentationFields'
 import {
   ColorField,
   NumberField,
@@ -34,6 +35,7 @@ export function StyleFields({
     )
   return (
     <FieldGroup className="gap-4">
+      <PresentationFields cli={cli} draft={draft} onChange={onChange} />
       <div className="grid grid-cols-2 gap-3">
         <TextField
           label={t('studio.separator')}
@@ -159,10 +161,27 @@ export function SimulationFields({
     onChange({ ...draft, sim: { ...sim, [key]: value } })
   return (
     <FieldGroup className="gap-3">
+      {!(cli === 'codex' && draft.mode === 'native') && (
+        <SelectField
+          label={t('studio.scenario')}
+          value={sim.scenario}
+          options={(['normal', 'missing', 'cold', 'expired'] as const).map(
+            scenario => [scenario, t(`studio.scenario.${scenario}`)]
+          )}
+          onChange={scenario =>
+            set('scenario', scenario as Draft['sim']['scenario'])
+          }
+        />
+      )}
       <TextField
         label={t('studio.model')}
         value={sim.model}
         onChange={value => set('model', value)}
+      />
+      <TextField
+        label={t('studio.modelId')}
+        value={sim.modelId}
+        onChange={value => set('modelId', value)}
       />
       <div className="grid grid-cols-2 gap-2">
         <TextField
@@ -229,30 +248,24 @@ export function SimulationFields({
             onChange={value => set('speed', value)}
           />
         )}
-        {cli !== 'codex' && (
-          <NumberField
-            label={t('studio.cache')}
-            value={sim.cache}
-            max={100}
-            onChange={value => set('cache', value)}
-          />
-        )}
-        {cli === 'codex' && (
-          <>
-            <NumberField
-              label={t('studio.fiveHour')}
-              value={sim.fiveHour}
-              max={100}
-              onChange={value => set('fiveHour', value)}
-            />
-            <NumberField
-              label={t('studio.weekly')}
-              value={sim.weekly}
-              max={100}
-              onChange={value => set('weekly', value)}
-            />
-          </>
-        )}
+        <NumberField
+          label={t('studio.cache')}
+          value={sim.cache}
+          max={100}
+          onChange={value => set('cache', value)}
+        />
+        <NumberField
+          label={t('studio.fiveHour')}
+          value={sim.fiveHour}
+          max={100}
+          onChange={value => set('fiveHour', value)}
+        />
+        <NumberField
+          label={t('studio.weekly')}
+          value={sim.weekly}
+          max={100}
+          onChange={value => set('weekly', value)}
+        />
         {cli === 'claude' && (
           <>
             <TextField

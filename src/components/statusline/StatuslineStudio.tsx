@@ -46,15 +46,16 @@ import {
   titlePreset,
   type Draft,
 } from '@/lib/statusline/model'
-import { preview } from '@/lib/statusline/preview'
+import { preview, type Token } from '@/lib/statusline/preview'
 import type { Cli, DeploymentPlan, DeployRequest } from '@/lib/tauri-bindings'
 import { useUIStore } from '@/store/ui-store'
 import { useTheme } from '@/hooks/use-theme'
 import { saveStatuslineDraft, statuslineQuery } from '@/services/statusline'
 import { ModuleFields, TitleFields } from './ModuleFields'
 import { SimulationFields, StyleFields } from './Options'
-import { SelectField, ToggleField } from './Fields'
+import { SelectField, TextField, ToggleField } from './Fields'
 import { SourcePanel } from './SourcePanel'
+import { DiagnosticsPanel } from './DiagnosticsPanel'
 
 const cliIcons = {
   agy: '/icons/lobehub/antigravity-color.svg',
@@ -80,7 +81,14 @@ function Workbench({
   const draft = unsaved ?? status.data?.draft ?? defaultDraft(cli)
   const configPath = status.data?.configPath
   const { request, sources } = generateOutput(cli, draft, configPath)
-  const terminal = preview(cli, draft)
+  const [realPreview, setRealPreview] = useState<{
+    draft: Draft
+    rows: Token[][]
+  } | null>(null)
+  const real = realPreview?.draft === draft
+  const terminal = real
+    ? { title: cliNames[cli], rows: realPreview.rows }
+    : preview(cli, draft)
   const [plan, setPlan] = useState<DeploymentPlan | null>(null)
   const [confirmRestore, setConfirmRestore] = useState(false)
   const [darkTerminal, setDarkTerminal] = useState(true)
@@ -281,6 +289,9 @@ function Workbench({
                 <TabsTrigger value="simulation">
                   {t('studio.simulation')}
                 </TabsTrigger>
+                <TabsTrigger value="diagnostics">
+                  {t('studio.diagnostics')}
+                </TabsTrigger>
               </TabsList>
               <TabsContent
                 value="fields"
@@ -320,6 +331,33 @@ function Workbench({
                       onChange({ ...draft, exportTitle })
                     }
                   />
+                ) : cli === 'agy' ? (
+                  <>
+                    <SelectField
+                      label={t('studio.agyTitleMode')}
+                      value={draft.agyTitleMode}
+                      options={[
+                        ['native', t('studio.titleNative')],
+                        ['osc', t('studio.titleOsc')],
+                        ['unmanaged', t('studio.titleUnmanaged')],
+                      ]}
+                      onChange={mode =>
+                        onChange({
+                          ...draft,
+                          agyTitleMode: mode as Draft['agyTitleMode'],
+                          oscTitleSync: mode === 'osc',
+                        })
+                      }
+                    />
+                    <TextField
+                      label={t('studio.customTitle')}
+                      value={draft.agyCustomTitle}
+                      maxLength={200}
+                      onChange={agyCustomTitle =>
+                        onChange({ ...draft, agyCustomTitle })
+                      }
+                    />
+                  </>
                 ) : (
                   <ToggleField
                     label={t('studio.oscTitle')}
@@ -328,11 +366,6 @@ function Workbench({
                       onChange({ ...draft, oscTitleSync })
                     }
                   />
-                )}
-                {cli === 'agy' && !draft.oscTitleSync && (
-                  <p className="text-xs text-muted-foreground">
-                    {t('studio.agyTitleHelp')}
-                  </p>
                 )}
                 <div className="flex flex-wrap gap-1.5">
                   {presets.map(name => (
@@ -347,7 +380,8 @@ function Workbench({
                   ))}
                 </div>
                 <TitleFields draft={draft} onChange={onChange} />
-                {isCodex && request.titleFields && (
+                {((isCodex && request.titleFields) ||
+                  (cli === 'agy' && draft.agyTitleMode === 'native')) && (
                   <Button
                     variant="outline"
                     disabled={busy || !writable}
@@ -380,6 +414,22 @@ function Workbench({
               >
                 <SimulationFields cli={cli} draft={draft} onChange={onChange} />
               </TabsContent>
+              <TabsContent
+                value="diagnostics"
+                className="min-h-0 overflow-y-auto px-1"
+              >
+                <DiagnosticsPanel
+                  cli={cli}
+                  draft={draft}
+                  onPreview={(rows, renderedDraft) =>
+                    setRealPreview(
+                      rows && renderedDraft
+                        ? { draft: renderedDraft, rows }
+                        : null
+                    )
+                  }
+                />
+              </TabsContent>
             </Tabs>
           </div>
         </ResizablePanel>
@@ -391,7 +441,7 @@ function Workbench({
                 <div className="flex shrink-0 items-center justify-between">
                   <h2 className="flex items-center gap-2 text-sm font-semibold">
                     <Terminal className="size-4" />
-                    {t('studio.preview')}
+                    {t(real ? 'studio.realPreview' : 'studio.preview')}
                   </h2>
                   <Button
                     variant="outline"
