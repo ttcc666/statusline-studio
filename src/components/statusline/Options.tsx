@@ -1,0 +1,277 @@
+import { useTranslation } from 'react-i18next'
+import { FieldGroup } from '@/components/ui/field'
+import type { Cli } from '@/lib/tauri-bindings'
+import type { Draft } from '@/lib/statusline/model'
+import {
+  ColorField,
+  NumberField,
+  SelectField,
+  TextField,
+  ToggleField,
+} from './Fields'
+
+export function StyleFields({
+  cli,
+  draft,
+  native,
+  onChange,
+}: {
+  cli: Cli
+  draft: Draft
+  native: boolean
+  onChange: (draft: Draft) => void
+}) {
+  const { t } = useTranslation()
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
+    onChange({ ...draft, [key]: value })
+  if (native)
+    return (
+      <ToggleField
+        label={t('studio.colors')}
+        value={draft.useColors}
+        onChange={value => set('useColors', value)}
+      />
+    )
+  return (
+    <FieldGroup className="gap-4">
+      <div className="grid grid-cols-2 gap-3">
+        <TextField
+          label={t('studio.separator')}
+          value={draft.sepChar}
+          maxLength={12}
+          onChange={value => set('sepChar', value)}
+        />
+        <NumberField
+          label={t('studio.spacing')}
+          value={cli === 'codex' ? draft.gap : draft.sepPad}
+          max={3}
+          onChange={value => set(cli === 'codex' ? 'gap' : 'sepPad', value)}
+        />
+      </div>
+      <div className="flex items-center justify-between">
+        <span className="text-sm">{t('studio.separatorColor')}</span>
+        <ColorField
+          label={t('studio.separatorColor')}
+          value={draft.sepColor}
+          onChange={value => set('sepColor', value)}
+        />
+      </div>
+      {cli === 'codex' ? (
+        <>
+          <ToggleField
+            label={t('studio.background')}
+            value={draft.useBg}
+            onChange={value => set('useBg', value)}
+          />
+          {draft.useBg && (
+            <ColorField
+              label={t('studio.background')}
+              value={draft.bgColor}
+              onChange={value => set('bgColor', value)}
+            />
+          )}
+          <ToggleField
+            label={t('studio.asyncGit')}
+            value={draft.asyncGit}
+            onChange={value => set('asyncGit', value)}
+          />
+        </>
+      ) : (
+        <ToggleField
+          label={t('studio.truncate')}
+          value={draft.autoTruncate}
+          onChange={value => set('autoTruncate', value)}
+        />
+      )}
+      {cli === 'agy' && (
+        <>
+          <ToggleField
+            label={t('studio.syncSpacing')}
+            value={draft.syncSubSepPad}
+            onChange={value => set('syncSubSepPad', value)}
+          />
+          <SelectField
+            label={t('studio.costSource')}
+            value={draft.costSource}
+            options={[
+              ['auto', t('studio.automatic')],
+              ['estimate', t('studio.estimate')],
+            ]}
+            onChange={value => set('costSource', value as Draft['costSource'])}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <NumberField
+              label={t('studio.inputPrice')}
+              value={draft.inPrice}
+              max={10000}
+              step={0.01}
+              onChange={value => set('inPrice', value)}
+            />
+            <NumberField
+              label={t('studio.outputPrice')}
+              value={draft.outPrice}
+              max={10000}
+              step={0.01}
+              onChange={value => set('outPrice', value)}
+            />
+          </div>
+        </>
+      )}
+      {cli === 'claude' && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <NumberField
+              label={t('studio.padding')}
+              value={draft.padding}
+              max={30}
+              onChange={value => set('padding', value)}
+            />
+            <NumberField
+              label={t('studio.refresh')}
+              value={draft.refreshInterval}
+              max={3600}
+              onChange={value => set('refreshInterval', value)}
+            />
+          </div>
+          <ToggleField
+            label={t('studio.hideVim')}
+            value={draft.hideVimIndicator}
+            onChange={value => set('hideVimIndicator', value)}
+          />
+        </>
+      )}
+    </FieldGroup>
+  )
+}
+
+export function SimulationFields({
+  cli,
+  draft,
+  onChange,
+}: {
+  cli: Cli
+  draft: Draft
+  onChange: (draft: Draft) => void
+}) {
+  const { t } = useTranslation()
+  const sim = draft.sim
+  const set = <K extends keyof Draft['sim']>(key: K, value: Draft['sim'][K]) =>
+    onChange({ ...draft, sim: { ...sim, [key]: value } })
+  return (
+    <FieldGroup className="gap-3">
+      <TextField
+        label={t('studio.model')}
+        value={sim.model}
+        onChange={value => set('model', value)}
+      />
+      <div className="grid grid-cols-2 gap-2">
+        <TextField
+          label={t('studio.folder')}
+          value={sim.folder}
+          onChange={value => set('folder', value)}
+        />
+        <TextField
+          label={t('studio.branch')}
+          value={sim.branch}
+          onChange={value => set('branch', value)}
+        />
+        <NumberField
+          label={t('studio.context')}
+          value={sim.context}
+          max={100}
+          onChange={value => set('context', value)}
+        />
+        {cli !== 'codex' && (
+          <NumberField
+            label={t('studio.columns')}
+            value={sim.columns}
+            max={512}
+            onChange={value => set('columns', value)}
+          />
+        )}
+        <NumberField
+          label={t('studio.tokens')}
+          value={sim.tokens}
+          max={10000}
+          onChange={value => set('tokens', value)}
+        />
+        <TextField
+          label={t('studio.simCost')}
+          value={sim.cost}
+          onChange={value => set('cost', value)}
+        />
+        {cli !== 'claude' && (
+          <>
+            <SelectField
+              label={t('studio.state')}
+              value={sim.state}
+              options={['READY', 'WORKING', 'THINKING', 'TOOL', 'REVIEW'].map(
+                state => [state, state]
+              )}
+              onChange={value => set('state', value)}
+            />
+            <SelectField
+              label={t('studio.effort')}
+              value={sim.effort}
+              options={['Low', 'Medium', 'High', 'XHigh', 'Max'].map(level => [
+                level,
+                level,
+              ])}
+              onChange={value => set('effort', value)}
+            />
+          </>
+        )}
+        {cli === 'agy' && (
+          <NumberField
+            label={t('studio.speed')}
+            value={sim.speed}
+            max={10000}
+            onChange={value => set('speed', value)}
+          />
+        )}
+        {cli !== 'codex' && (
+          <NumberField
+            label={t('studio.cache')}
+            value={sim.cache}
+            max={100}
+            onChange={value => set('cache', value)}
+          />
+        )}
+        {cli === 'codex' && (
+          <>
+            <NumberField
+              label={t('studio.fiveHour')}
+              value={sim.fiveHour}
+              max={100}
+              onChange={value => set('fiveHour', value)}
+            />
+            <NumberField
+              label={t('studio.weekly')}
+              value={sim.weekly}
+              max={100}
+              onChange={value => set('weekly', value)}
+            />
+          </>
+        )}
+        {cli === 'claude' && (
+          <>
+            <TextField
+              label={t('studio.lines')}
+              value={sim.lines}
+              onChange={value => set('lines', value)}
+            />
+            <SelectField
+              label={t('studio.vim')}
+              value={sim.vim}
+              options={['NORMAL', 'INSERT', 'VISUAL', ''].map(mode => [
+                mode,
+                mode || t('studio.hidden'),
+              ])}
+              onChange={value => set('vim', value)}
+            />
+          </>
+        )}
+      </div>
+    </FieldGroup>
+  )
+}

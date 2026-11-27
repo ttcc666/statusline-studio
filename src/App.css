@@ -1,0 +1,160 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './theme-variables.css';
+
+@font-face {
+  font-family: 'Statusline Symbols';
+  src: url('/SymbolsNerdFontMono-Regular.ttf') format('truetype');
+  font-display: swap;
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD;
+}
+
+.statusline-glyph {
+  font-family: 'Statusline Symbols', 'Cascadia Code', Consolas, monospace;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  :root {
+    --app-corner-radius: 12px;
+    color-scheme: light dark;
+  }
+
+  /* Square corners - used on Windows/Linux when fullscreen */
+  .square-corners {
+    --app-corner-radius: 0px;
+  }
+
+  * {
+    @apply border-border outline-ring/50;
+    box-sizing: border-box;
+    cursor: default;
+  }
+
+  body {
+    @apply text-foreground;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    overscroll-behavior: none;
+    min-height: 100vh;
+    min-width: 100vw;
+    overflow: hidden;
+    position: relative;
+  }
+
+  svg {
+    color: inherit;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--input) transparent;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  .light {
+    color-scheme: light;
+  }
+
+  /* Allow text selection in specific areas */
+  input,
+  textarea,
+  [contenteditable='true'] {
+    user-select: text !important;
+    -webkit-user-select: text !important;
+    -moz-user-select: text !important;
+    -ms-user-select: text !important;
+    cursor: text !important;
+  }
+
+  /* Utility class for when pointer cursor is explicitly needed */
+  .cursor-pointer {
+    cursor: pointer !important;
+  }
+
+  /* Required for drag regions to work with touch/pen on Windows */
+  *[data-tauri-drag-region] {
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+}
+
+.studio-module-list {
+  container-type: inline-size;
+}
+
+.studio-module-columns {
+  scrollbar-gutter: stable;
+  scroll-padding-block-start: 3rem;
+}
+
+.studio-module-columns .studio-module-row,
+.studio-module-columns .studio-module-header {
+  display: grid;
+  grid-template-columns: 1.375rem minmax(0, 1fr) 6rem 3.5rem 3.5rem 2.5rem 4rem;
+  align-items: center;
+  column-gap: 0.25rem;
+  min-inline-size: 22rem;
+}
+
+.studio-module-columns .studio-module-content {
+  display: contents;
+}
+
+.studio-module-columns .studio-module-content > * {
+  justify-self: center;
+}
+
+.studio-module-columns .studio-module-name {
+  justify-self: stretch;
+}
+
+@container (max-width: 510px) {
+  .studio-module-content {
+    flex-wrap: wrap;
+  }
+
+  .studio-module-name {
+    flex-basis: 100%;
+  }
+
+  .studio-module-columns .studio-module-row,
+  .studio-module-columns .studio-module-header {
+    grid-template-columns:
+      1.375rem minmax(4.5rem, 1fr)
+      3.5rem 3.5rem 2.5rem 4rem;
+  }
+
+  .studio-module-columns .studio-module-heading {
+    display: none;
+  }
+
+  .studio-module-columns .studio-module-row > [draggable] {
+    grid-row: span 2;
+  }
+
+  .studio-module-columns .studio-module-name {
+    grid-column: 2 / -1;
+    padding-block-end: 0.375rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
