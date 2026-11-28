@@ -1,0 +1,460 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within, fireEvent } from '@/test/test-utils'
+import i18n from '@/i18n/config'
+import type * as TauriBindings from '@/lib/tauri-bindings'
+import {
+  commands,
+  type ProviderStatus,
+  type ProviderSummary,
+} from '@/lib/tauri-bindings'
+import { ProviderEditor } from './ProviderEditor'
+import { ProviderStudio } from './ProviderStudio'
+
+vi.mock('@/lib/tauri-bindings', async importOriginal => {
+  const actual = await importOriginal<typeof TauriBindings>()
+  return {
+    ...actual,
+    commands: {
+      ...actual.commands,
+      readProviders: vi.fn(),
+      saveProvider: vi.fn(),
+      duplicateProvider: vi.fn(),
+      deleteProvider: vi.fn(),
+      planProvider: vi.fn(),
+      planProviderRestore: vi.fn(),
+      applyProvider: vi.fn(),
+    },
+  }
+})
+
+const provider: ProviderSummary = {
+  id: 'studio_1',
+  revision: 1,
+  hasKey: true,
+  config: {
+    name: 'Gateway A',
+    baseUrl: 'https://gateway.example/v1',
+    model: 'test-model',
+    auth: 'bearer',
+    opusModel: '',
+    sonnetModel: '',
+    haikuModel: '',
+  },
+}
+const status: ProviderStatus = {
+  providers: [
+    provider,
+    {
+      ...provider,
+      id: 'studio_2',
+      config: { ...provider.config, name: 'Gateway B' },
+    },
+  ],
+  activeId: 'studio_1',
+  pendingChanges: true,
+  drifted: false,
+  canRestore: true,
+  configPath: 'C:\\fixture\\settings.json',
+}
+
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    }
+  )
+  // jsdom has no top layer. Only mock the native dialog lifecycle, not our confirmation logic.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false
+    this.dispatchEvent(new Event('close'))
+  }
+})
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  vi.clearAllMocks()
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Windows')
+  vi.mocked(commands.readProviders).mockResolvedValue({
+    status: 'ok',
+    data: structuredClone(status),
+  })
+  vi.mocked(commands.saveProvider).mockResolvedValue({
+    status: 'ok',
+    data: { ...provider, revision: 2 },
+  })
+  vi.mocked(commands.applyProvider).mockResolvedValue({
+    status: 'ok',
+    data: null,
+  })
+  vi.mocked(commands.deleteProvider).mockResolvedValue({
+    status: 'ok',
+    data: null,
+  })
+  vi.mocked(commands.planProvider).mockResolvedValue({
+    status: 'ok',
+    data: {
+      id: 17,
+      restoring: false,
+      changes: [
+        { path: status.configPath, fields: ['env.ANTHROPIC_AUTH_TOKEN'] },
+      ],
+    },
+  })
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('Provider editor', () => {
+  it.each([
+    {
+      cli: 'agy' as const,
+      fields: [
+        ['Name', 'Application provider library only'],
+        ['Base URL', 'GOOGLE_GEMINI_BASE_URL'],
+        [
+          'Model ID reference (optional)',
+          'does not write settings.json.model or inject --model',
+        ],
+        ['API key', '~/.agy_env → GEMINI_API_KEY'],
+        ['Remove the saved key', 'the deployed CLI key is unchanged'],
+      ],
+    },
+    {
+      cli: 'claude' as const,
+      fields: [
+        ['Name', 'Application provider library only'],
+        ['Base URL', 'env.ANTHROPIC_BASE_URL'],
+        ['Default model ID', 'leaving it blank removes settings.json model'],
+        ['Opus model mapping (optional)', 'env.ANTHROPIC_DEFAULT_OPUS_MODEL'],
+        [
+          'Sonnet model mapping (optional)',
+          'env.ANTHROPIC_DEFAULT_SONNET_MODEL',
+        ],
+        ['Haiku model mapping (optional)', 'env.ANTHROPIC_DEFAULT_HAIKU_MODEL'],
+        ['Authentication header', 'x-api-key → env.ANTHROPIC_API_KEY'],
+        ['API key', 'env.ANTHROPIC_AUTH_TOKEN'],
+        ['Remove the saved key', 'the deployed CLI key is unchanged'],
+      ],
+    },
+    {
+      cli: 'codex' as const,
+      fields: [
+        ['Name', 'model_providers.custom.name'],
+        ['Base URL', 'model_providers.custom.base_url'],
+        ['Default model ID', 'model_provider = "custom"'],
+        ['API key', 'key-studio_1.bin'],
+        ['Remove the saved key', 'the deployed CLI key is unchanged'],
+      ],
+    },
+  ] as const)(
+    'explains every $cli field using the actual configuration mapping',
+    async ({ cli, fields }) => {
+      const user = userEvent.setup()
+      render(<ProviderEditor cli={cli} provider={provider} onSaved={vi.fn()} />)
+      for (const [label, mapping] of fields) {
+        await user.click(screen.getByRole('button', { name: `About ${label}` }))
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(mapping)
+        await user.keyboard('{Escape}')
+        await waitFor(() =>
+          expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+        )
+      }
+      expect(commands.saveProvider).not.toHaveBeenCalled()
+      expect(commands.applyProvider).not.toHaveBeenCalled()
+    }
+  )
+
+  it('updates Claude key help for the chosen auth without exposing the entered key', async () => {
+    const user = userEvent.setup()
+    render(
+      <ProviderEditor cli="claude" provider={provider} onSaved={vi.fn()} />
+    )
+    await user.type(
+      screen.getByLabelText('API key', { exact: true }),
+      'fixture-private-key'
+    )
+    await user.click(screen.getByRole('radio', { name: 'API key (x-api-key)' }))
+    await user.click(screen.getByRole('button', { name: 'About API key' }))
+    const hint = await screen.findByRole('tooltip')
+    expect(hint).toHaveTextContent('settings.json → env.ANTHROPIC_API_KEY')
+    expect(hint).not.toHaveTextContent('env.ANTHROPIC_AUTH_TOKEN')
+    expect(hint).not.toHaveTextContent('fixture-private-key')
+    expect(commands.saveProvider).not.toHaveBeenCalled()
+  })
+
+  it('shows Chinese help with custom routing before a provider is saved', async () => {
+    await i18n.changeLanguage('zh')
+    const user = userEvent.setup()
+    render(<ProviderEditor cli="codex" onSaved={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: '查看名称的说明' }))
+    const hint = await screen.findByRole('tooltip')
+    expect(hint).toHaveTextContent('供应商显示名称')
+    expect(hint).toHaveTextContent('config.toml → model_providers.custom.name')
+    expect(hint).not.toHaveTextContent('providers.help.')
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: '查看API Key的说明' }))
+    const keyHint = await screen.findByRole('tooltip')
+    expect(keyHint).toHaveTextContent('key-studio_<id>.bin')
+    expect(keyHint).toHaveTextContent('model_providers.custom.auth.command')
+    expect(commands.saveProvider).not.toHaveBeenCalled()
+  })
+
+  it('keeps saved keys opaque, saves replacements without applying, and clears sensitive input', async () => {
+    const user = userEvent.setup()
+    const onSaved = vi.fn().mockResolvedValue(undefined)
+    const client = new QueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <ProviderEditor cli="claude" provider={provider} onSaved={onSaved} />
+      </QueryClientProvider>
+    )
+    const key = screen.getByLabelText('API key', { exact: true })
+    expect(key).toHaveValue('')
+    expect(key).toHaveAttribute('type', 'password')
+    await user.click(screen.getByRole('button', { name: 'Save provider' }))
+    await waitFor(() =>
+      expect(commands.saveProvider).toHaveBeenCalledWith({
+        cli: 'claude',
+        id: 'studio_1',
+        revision: 1,
+        config: provider.config,
+        key: { type: 'keep' },
+      })
+    )
+    await user.type(key, 'fixture-new-key')
+    await user.click(screen.getByRole('button', { name: 'Show entered key' }))
+    expect(key).toHaveAttribute('type', 'text')
+    await user.click(screen.getByRole('button', { name: 'Save provider' }))
+    await waitFor(() =>
+      expect(commands.saveProvider).toHaveBeenLastCalledWith({
+        cli: 'claude',
+        id: 'studio_1',
+        revision: 2,
+        config: provider.config,
+        key: { type: 'replace', value: 'fixture-new-key' },
+      })
+    )
+    expect(key).toHaveValue('')
+    expect(key).toHaveAttribute('type', 'password')
+    expect(client.getMutationCache().getAll()).toEqual([])
+    expect(commands.applyProvider).not.toHaveBeenCalled()
+    expect(onSaved).toHaveBeenCalledTimes(2)
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Remove the saved key' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Save provider' }))
+    await waitFor(() =>
+      expect(commands.saveProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ key: { type: 'clear' } })
+      )
+    )
+  })
+
+  it('requires Codex fields and reports save failures without claiming success', async () => {
+    const user = userEvent.setup()
+    const onSaved = vi.fn()
+    render(<ProviderEditor cli="codex" onSaved={onSaved} />)
+    await user.click(screen.getByRole('button', { name: 'Save provider' }))
+    expect(commands.saveProvider).not.toHaveBeenCalled()
+    await user.type(screen.getByLabelText('Name *'), 'Gateway')
+    await user.type(
+      screen.getByLabelText('Base URL *'),
+      'https://gateway.example/v1'
+    )
+    await user.click(screen.getByRole('button', { name: 'Save provider' }))
+    expect(commands.saveProvider).not.toHaveBeenCalled()
+    await user.type(screen.getByLabelText('Default model ID *'), 'model')
+    vi.mocked(commands.saveProvider).mockResolvedValueOnce({
+      status: 'error',
+      error: 'Provider changed; reload before saving',
+    })
+    await user.click(screen.getByRole('button', { name: 'Save provider' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Provider changed'
+    )
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(
+      screen.queryByText('Saved. CLI configuration has not changed.')
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('Provider workspace', () => {
+  it.each([
+    { cli: 'agy' as const, detail: 'model ID is a reference only' },
+    { cli: 'claude' as const, detail: 'blank values remove those settings' },
+    {
+      cli: 'codex' as const,
+      detail: 'The provider ID stays custom',
+    },
+  ])(
+    'shows an expandable guide matching current $cli switching behavior',
+    async ({ cli, detail }) => {
+      const user = userEvent.setup()
+      render(<ProviderStudio cli={cli} />)
+      const summary = await screen.findByText(/· Configuration guide/)
+      const guide = summary.closest('details')
+      expect(guide).toHaveAttribute('open')
+      expect(guide).toHaveTextContent(detail)
+      await user.click(summary)
+      expect(guide).not.toHaveAttribute('open')
+      expect(commands.planProvider).not.toHaveBeenCalled()
+    }
+  )
+
+  it('prompts to restart Codex after applying a saved provider', async () => {
+    const user = userEvent.setup()
+    render(<ProviderStudio cli="codex" />)
+    await user.click(await screen.findByRole('button', { name: 'Switch' }))
+    expect(commands.planProvider).toHaveBeenCalledExactlyOnceWith({
+      cli: 'codex',
+      id: 'studio_2',
+    })
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Apply changes',
+      })
+    )
+    expect(
+      await screen.findByText(
+        'Configuration applied. Exit and restart Codex CLI for changes to take effect.'
+      )
+    ).toHaveAttribute('role', 'status')
+    expect(commands.applyProvider).toHaveBeenCalledExactlyOnceWith('codex', 17)
+  })
+
+  it('reviews a switch before applying, blocks active deletion, and requires a new preview after failure', async () => {
+    const user = userEvent.setup()
+    render(<ProviderStudio cli="claude" />)
+    expect(await screen.findByText('Changes not applied')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Delete Gateway A' })
+    ).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Switch' }))
+    expect(commands.planProvider).toHaveBeenCalledExactlyOnceWith({
+      cli: 'claude',
+      id: 'studio_2',
+    })
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent(status.configPath)
+    expect(dialog).toHaveTextContent('env.ANTHROPIC_AUTH_TOKEN')
+    expect(commands.applyProvider).not.toHaveBeenCalled()
+    vi.mocked(commands.applyProvider).mockResolvedValueOnce({
+      status: 'error',
+      error: 'File changed since the snapshot',
+    })
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Apply changes' })
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('File changed')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Configuration applied/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Switch' }))
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Apply changes',
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByText(/Configuration applied/)).toBeInTheDocument()
+    )
+    expect(commands.planProvider).toHaveBeenCalledTimes(2)
+    expect(commands.applyProvider).toHaveBeenNthCalledWith(2, 'claude', 17)
+  })
+
+  it('duplicates and deletes saved providers only after confirmation and supports defaults and restore', async () => {
+    const user = userEvent.setup()
+    vi.mocked(commands.duplicateProvider).mockResolvedValue({
+      status: 'ok',
+      data: { ...provider, id: 'studio_3' },
+    })
+    vi.mocked(commands.planProviderRestore).mockResolvedValue({
+      status: 'ok',
+      data: { id: 21, restoring: true, changes: [] },
+    })
+    render(<ProviderStudio cli="codex" />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Duplicate Gateway B' })
+    )
+    expect(commands.duplicateProvider).toHaveBeenCalledExactlyOnceWith(
+      'codex',
+      'studio_2',
+      'Gateway B copy'
+    )
+    await user.click(screen.getByRole('button', { name: 'Delete Gateway B' }))
+    expect(commands.deleteProvider).not.toHaveBeenCalled()
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Delete provider',
+      })
+    )
+    await waitFor(() =>
+      expect(commands.deleteProvider).toHaveBeenCalledExactlyOnceWith(
+        'codex',
+        'studio_2',
+        1
+      )
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Use official configuration' })
+    )
+    expect(commands.planProvider).toHaveBeenCalledWith({
+      cli: 'codex',
+      id: null,
+    })
+    // Simulate the browser's close event from the native method=dialog cancel form.
+    fireEvent(await screen.findByRole('dialog'), new Event('close'))
+    await user.click(
+      screen.getByRole('button', { name: 'Restore last switch' })
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Restore last switch')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Apply changes' })
+    )
+    expect(commands.applyProvider).toHaveBeenCalledExactlyOnceWith('codex', 21)
+  })
+
+  it('switches agy without shell management and preserves platform isolation', async () => {
+    const user = userEvent.setup()
+    const view = render(<ProviderStudio key="agy" cli="agy" />)
+    await user.click(await screen.findByRole('button', { name: 'Switch' }))
+    expect(commands.planProvider).toHaveBeenCalledWith({
+      cli: 'agy',
+      id: 'studio_2',
+    })
+    expect(
+      screen.queryByRole('checkbox', { name: /PowerShell/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByLabelText('Model ID reference (optional)')
+    ).toHaveAccessibleDescription(
+      /Switching providers keeps the current agy model/
+    )
+    expect(
+      screen.getByRole('button', { name: 'Fetch models' })
+    ).toBeInTheDocument()
+    view.rerender(<ProviderStudio key="codex" cli="codex" />)
+    await waitFor(() =>
+      expect(commands.readProviders).toHaveBeenCalledWith('codex')
+    )
+    expect(await screen.findByLabelText('Default model ID *')).toHaveValue('')
+    expect(
+      screen.queryByLabelText('Model ID reference (optional)')
+    ).not.toBeInTheDocument()
+  })
+})

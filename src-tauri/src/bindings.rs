@@ -2,7 +2,8 @@ use tauri_specta::{collect_commands, Builder};
 
 pub fn generate_bindings() -> Builder<tauri::Wry> {
     use crate::commands::{
-        notifications, preferences, quick_pane, recovery, statusline, statusline_diagnostics,
+        notifications, preferences, providers, quick_pane, recovery, statusline,
+        statusline_diagnostics,
     };
 
     Builder::<tauri::Wry>::new().commands(collect_commands![
@@ -27,6 +28,14 @@ pub fn generate_bindings() -> Builder<tauri::Wry> {
         statusline_diagnostics::diagnose_statusline,
         statusline_diagnostics::run_statusline_diagnostic,
         statusline_diagnostics::capture_statusline,
+        providers::read_providers,
+        providers::list_provider_models,
+        providers::save_provider,
+        providers::duplicate_provider,
+        providers::delete_provider,
+        providers::plan_provider,
+        providers::plan_provider_restore,
+        providers::apply_provider,
     ])
 }
 

@@ -1,20 +1,22 @@
 //! Read, preview, apply, and restore user-level CLI statusline settings.
 
+pub(super) use crate::config_deployment::{atomic_write, read_file};
+use crate::config_deployment::{check_snapshot, commit_files, io_at, FileChange, CONFIG_LOCK};
+use crate::protected_storage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use specta::Type;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::{
-    fs,
-    io::{self, Write},
+    fs, io,
     path::{Path, PathBuf},
     process::Command,
     sync::Mutex,
 };
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
-use tempfile::{Builder, NamedTempFile};
+use tempfile::Builder;
 use toml_edit::{value, Array, DocumentMut, InlineTable, Item, TableLike};
 
 type Result<T> = std::result::Result<T, String>;
@@ -36,7 +38,7 @@ pub enum Cli {
 }
 
 impl Cli {
-    pub(super) fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Agy => "agy",
             Self::Claude => "claude",
@@ -44,7 +46,7 @@ impl Cli {
         }
     }
 
-    pub(super) fn config(self, home: &Path) -> PathBuf {
+    pub(crate) fn config(self, home: &Path) -> PathBuf {
         let (override_var, directory, filename) = match self {
             Self::Agy => (None, ".gemini/antigravity-cli", "settings.json"),
             Self::Claude => (Some("CLAUDE_CONFIG_DIR"), ".claude", "settings.json"),
@@ -140,13 +142,6 @@ enum OriginalValue {
 }
 
 #[derive(Serialize, Deserialize)]
-struct FileChange {
-    path: PathBuf,
-    before: Option<Vec<u8>>,
-    after: Vec<u8>,
-}
-
-#[derive(Serialize, Deserialize)]
 struct Backup {
     previous: Option<String>,
     files: Vec<FileChange>,
@@ -168,21 +163,6 @@ struct Prepared {
 #[derive(Default)]
 pub struct DeploymentState(Mutex<(u32, Option<Prepared>)>);
 
-fn io_at<T>(path: &Path, result: io::Result<T>) -> Result<T> {
-    result.map_err(|error| format!("{}: {error}", path.display()))
-}
-
-pub(super) fn read_file(path: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
-            io_at(path, fs::read(path)).map(Some)
-        }
-        Ok(_) => Err(format!("Expected a regular file: {}", path.display())),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => io_at(path, Err(error)),
-    }
-}
-
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     read_file(path)?
         .map(|bytes| {
@@ -190,22 +170,6 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
                 .map_err(|error| format!("{}: {error}", path.display()))
         })
         .transpose()
-}
-
-pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = path.parent().expect("application paths have a parent");
-    io_at(parent, fs::create_dir_all(parent))?;
-    let mut staged = io_at(parent, NamedTempFile::new_in(parent))?;
-    if let Ok(metadata) = fs::metadata(path) {
-        io_at(
-            path,
-            staged.as_file().set_permissions(metadata.permissions()),
-        )?;
-    }
-    io_at(path, staged.write_all(bytes))?;
-    io_at(path, staged.as_file().sync_all())?;
-    io_at(path, staged.persist(path).map_err(|error| error.error))?;
-    Ok(())
 }
 
 fn write_json(path: &Path, data: &impl Serialize) -> Result<()> {
@@ -230,14 +194,7 @@ pub(super) fn locations(app: &AppHandle, cli: Cli) -> Result<(PathBuf, PathBuf)>
 }
 
 fn backups(data: &Path, config: &Path) -> PathBuf {
-    // Use a stable digest instead of a path component that can exceed Windows path limits.
-    let hash = config
-        .to_string_lossy()
-        .bytes()
-        .fold(0xcbf29ce484222325u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-        });
-    data.join("targets").join(format!("{hash:016x}"))
+    crate::config_deployment::target_directory(data, config)
 }
 
 fn latest(data: &Path) -> Result<Option<String>> {
@@ -251,12 +208,24 @@ fn latest(data: &Path) -> Result<Option<String>> {
 }
 
 fn backup_path(data: &Path, id: &str) -> PathBuf {
-    data.join(id).join("backup.json")
+    let legacy = data.join(id).join("backup.json");
+    if legacy.is_file() {
+        legacy
+    } else {
+        data.join(id).join("backup.bin")
+    }
 }
 
 fn load_backup(data: &Path, id: &str) -> Result<Backup> {
     let path = backup_path(data, id);
-    read_json(&path)?.ok_or_else(|| format!("Backup is missing: {}", path.display()))
+    let bytes =
+        read_file(&path)?.ok_or_else(|| format!("Backup is missing: {}", path.display()))?;
+    let plain = if bytes.starts_with(protected_storage::MAGIC) {
+        protected_storage::unprotect(&bytes)?
+    } else {
+        bytes
+    };
+    serde_json::from_slice(&plain).map_err(|_| "Invalid statusline backup".into())
 }
 
 fn parse_toml(path: &Path, bytes: Option<&[u8]>) -> Result<DocumentMut> {
@@ -1027,6 +996,7 @@ pub async fn plan_statusline(app: AppHandle, request: DeployRequest) -> Result<D
         return Err("Applying statusline configurations is supported on Windows".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = CONFIG_LOCK.lock().map_err(|e| e.to_string())?;
         let state = app.state::<DeploymentState>();
         let mut pending = state.0.lock().map_err(|error| error.to_string())?;
         pending.1 = None;
@@ -1046,81 +1016,10 @@ pub async fn plan_statusline(app: AppHandle, request: DeployRequest) -> Result<D
     .map_err(|error| error.to_string())?
 }
 
-fn check_snapshot(files: &[FileChange], applied: bool) -> Result<()> {
-    for file in files {
-        let expected = if applied {
-            Some(file.after.as_slice())
-        } else {
-            file.before.as_deref()
-        };
-        if read_file(&file.path)?.as_deref() != expected {
-            return Err(format!(
-                "File changed since the snapshot: {}",
-                file.path.display()
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn set_file(file: &FileChange, applied: bool) -> Result<()> {
-    if file.before.as_deref() == Some(&file.after) {
-        return Ok(());
-    }
-    let bytes = if applied {
-        Some(file.after.as_slice())
-    } else {
-        file.before.as_deref()
-    };
-    if let Some(bytes) = bytes {
-        atomic_write(&file.path, bytes)
-    } else {
-        io_at(&file.path, fs::remove_file(&file.path))
-    }
-}
-
-fn commit_files(
-    files: &[&FileChange],
-    apply: bool,
-    backup: &Path,
-    finish: impl FnOnce() -> Result<()>,
-) -> Result<()> {
-    let mut changed = 0;
-    let result = (|| {
-        for file in files {
-            check_snapshot(std::slice::from_ref(*file), !apply)?;
-            set_file(file, apply)?;
-            changed += 1;
-        }
-        finish()
-    })();
-    if let Err(error) = result {
-        let failures: Vec<_> = files[..changed]
-            .iter()
-            .rev()
-            .filter(|file| file.before.as_deref() != Some(&file.after))
-            .filter_map(|file| {
-                check_snapshot(std::slice::from_ref(*file), apply)
-                    .and_then(|()| set_file(file, !apply))
-                    .err()
-            })
-            .collect();
-        return if failures.is_empty() {
-            Err(error)
-        } else {
-            Err(format!(
-                "{error}; recovery failed: {}; backup: {}",
-                failures.join("; "),
-                backup.display()
-            ))
-        };
-    }
-    Ok(())
-}
-
 #[tauri::command]
 #[specta::specta]
 pub fn apply_statusline(app: AppHandle, id: u32) -> Result<String> {
+    let _guard = CONFIG_LOCK.lock().map_err(|e| e.to_string())?;
     let state = app.state::<DeploymentState>();
     let mut pending = state.0.lock().map_err(|error| error.to_string())?;
     let prepared = pending
@@ -1142,7 +1041,10 @@ pub fn apply_statusline(app: AppHandle, id: u32) -> Result<String> {
         .and_then(|name| name.to_str())
         .expect("temporary backup name");
     let path = backup_path(&data, backup_id);
-    write_json(&path, &backup)?;
+    atomic_write(
+        &path,
+        &protected_storage::protect(&serde_json::to_vec(&backup).map_err(|e| e.to_string())?)?,
+    )?;
     let files: Vec<_> = backup.files.iter().collect();
     commit_files(&files, true, &path, || {
         write_json(&data.join("latest.json"), &backup_id)
@@ -1153,6 +1055,7 @@ pub fn apply_statusline(app: AppHandle, id: u32) -> Result<String> {
 #[tauri::command]
 #[specta::specta]
 pub fn rollback_statusline(app: AppHandle, cli: Cli) -> Result<String> {
+    let _guard = CONFIG_LOCK.lock().map_err(|e| e.to_string())?;
     let state = app.state::<DeploymentState>();
     let mut pending = state.0.lock().map_err(|error| error.to_string())?;
     pending.1 = None;
@@ -1234,6 +1137,7 @@ pub async fn export_statusline_source(app: AppHandle, name: String, text: String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     fn request(cli: Cli, mode: Mode) -> DeployRequest {
         DeployRequest {
@@ -1937,5 +1841,36 @@ status_line_provider = { server = "statusline_studio", tool = "render" }
         commit_files(&reversed, false, root.path(), || Ok(())).unwrap();
         assert_eq!(fs::read(&config).unwrap(), existing);
         assert!(!root.path().join(POWERSHELL_SCRIPT).exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn backups_read_legacy_and_protected_configuration_without_exposing_claude_keys() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("settings.json");
+        fs::write(
+            &config,
+            br#"{"env":{"ANTHROPIC_API_KEY":"fixture-backup-secret"}}"#,
+        )
+        .unwrap();
+        let (backup, _) = prepare(request(Cli::Claude, Mode::Shell), &config, root.path()).unwrap();
+        let plain = serde_json::to_vec(&backup).unwrap();
+        let legacy = root.path().join("backup-legacy/backup.json");
+        atomic_write(&legacy, &plain).unwrap();
+        assert_eq!(
+            load_backup(root.path(), "backup-legacy").unwrap().files[0].after,
+            backup.files[0].after
+        );
+        let encrypted = protected_storage::protect(&plain).unwrap();
+        assert!(!encrypted
+            .windows(b"fixture-backup-secret".len())
+            .any(|w| w == b"fixture-backup-secret"));
+        let path = backup_path(root.path(), "backup-new");
+        assert!(path.ends_with("backup.bin"));
+        atomic_write(&path, &encrypted).unwrap();
+        let restored = load_backup(root.path(), "backup-new").unwrap();
+        assert_eq!(serde_json::to_vec(&restored).unwrap(), plain);
+        atomic_write(&path, b"SSDPAPI1\0broken").unwrap();
+        assert!(load_backup(root.path(), "backup-new").is_err());
     }
 }

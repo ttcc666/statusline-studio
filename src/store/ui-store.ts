@@ -3,6 +3,8 @@ import { devtools } from 'zustand/middleware'
 import type { Cli } from '@/lib/tauri-bindings'
 
 interface UIState {
+  studioView: 'statusline' | 'providers'
+  setStudioView: (view: 'statusline' | 'providers') => void
   statuslineCli: Cli
   setStatuslineCli: (cli: Cli) => void
   leftSidebarVisible: boolean
@@ -26,6 +28,9 @@ interface UIState {
 export const useUIStore = create<UIState>()(
   devtools(
     set => ({
+      studioView: 'statusline',
+      setStudioView: view =>
+        set({ studioView: view }, undefined, 'setStudioView'),
       statuslineCli: 'agy',
       setStatuslineCli: cli =>
         set({ statuslineCli: cli }, undefined, 'setStatuslineCli'),

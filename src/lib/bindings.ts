@@ -214,6 +214,70 @@ async captureStatusline(cli: Cli, action: CaptureAction) : Promise<Result<Captur
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async readProviders(cli: Cli) : Promise<Result<ProviderStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_providers", { cli }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async listProviderModels(request: ListProviderModels) : Promise<Result<ProviderModel[], ModelDiscoveryError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_provider_models", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async saveProvider(request: SaveProvider) : Promise<Result<ProviderSummary, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_provider", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async duplicateProvider(cli: Cli, id: string, name: string) : Promise<Result<ProviderSummary, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("duplicate_provider", { cli, id, name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async deleteProvider(cli: Cli, id: string, revision: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_provider", { cli, id, revision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async planProvider(request: SwitchProvider) : Promise<Result<ProviderPlan, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("plan_provider", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async planProviderRestore(cli: Cli) : Promise<Result<ProviderPlan, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("plan_provider_restore", { cli }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async applyProvider(cli: Cli, id: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("apply_provider", { cli, id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -254,7 +318,17 @@ export type DeploymentPlan = { id: number; changes: Change[] }
 export type DiagnosticCheck = { name: string; status: string; detail: string }
 export type DiagnosticOutput = { stdout: string; stderr: string; success: boolean }
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
+export type KeyChange = { type: "keep" } | { type: "clear" } | { type: "replace"; value: string }
+export type ListProviderModels = { cli: Cli; id: string | null; revision: number | null; baseUrl: string; auth: ProviderAuth; key: KeyChange }
 export type Mode = "shell" | "native" | "mcp" | "title_only"
+export type ModelDiscoveryError = { type: "unsupported_platform" } | { type: "invalid_connection" } | { type: "invalid_key" } | { type: "missing_key" } | { type: "stale_provider" } | { type: "storage" } | { type: "network" } | { type: "timeout" } | { type: "invalid_response" } | { type: "limit_exceeded" } | { type: "http"; status: number }
+export type ProviderAuth = "bearer" | "api_key"
+export type ProviderChange = { path: string; fields: string[] }
+export type ProviderConfig = { name: string; baseUrl: string; model: string; auth: ProviderAuth; opusModel: string; sonnetModel: string; haikuModel: string }
+export type ProviderModel = { id: string; name: string }
+export type ProviderPlan = { id: number; changes: ProviderChange[]; restoring: boolean }
+export type ProviderStatus = { providers: ProviderSummary[]; activeId: string | null; pendingChanges: boolean; drifted: boolean; canRestore: boolean; configPath: string }
+export type ProviderSummary = { id: string; revision: number; config: ProviderConfig; hasKey: boolean }
 /**
  * Error types for recovery operations (typed for frontend matching)
  */
@@ -279,6 +353,8 @@ export type RecoveryError =
  * JSON serialization/deserialization error
  */
 { type: "ParseError"; message: string }
+export type SaveProvider = { cli: Cli; id: string | null; revision: number | null; config: ProviderConfig; key: KeyChange }
+export type SwitchProvider = { cli: Cli; id: string | null }
 
 /** tauri-specta globals **/
 

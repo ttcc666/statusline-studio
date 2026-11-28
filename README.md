@@ -2,13 +2,16 @@
 
 # Statusline Studio
 
-为 **Antigravity CLI（agy）、Claude Code 和 Codex CLI** 配置状态栏与终端标题的 Windows 桌面工具。通过可视化编辑、终端预览和变更预检，把配置生成、部署与恢复放在同一个工作台中。
+为 **Antigravity CLI（agy）、Claude Code 和 Codex CLI** 配置状态栏、终端标题和自定义供应商的 Windows 桌面工具。通过可视化编辑、终端预览和变更预检，把配置生成、部署与恢复放在同一个工作台中。
 
 当前部署功能面向 **Windows 用户级配置**。项目保留 Tauri 的其他平台配置，但尚未完成 macOS、Linux 的部署适配与验收。
 
 ## 主要功能
 
 - **三个 CLI 工作区**：分别保存草稿，提供默认、精简和完整预设。
+- **多供应商管理**：每个平台独立保存、编辑、复制和删除供应商；支持 Base URL、API Key、模型及 Claude 模型映射。切换前脱敏预检，支持恢复上次切换和切回官方配置。
+- **模型列表拉取**：使用当前连接或已保存 Key 获取三平台模型，按名称/ID 搜索选择；Claude 三种模型映射共用候选，保留手动输入。只查询列表，不发起推理或自动保存配置。
+- **凭据保护**：供应商库与新备份使用 Windows CurrentUser DPAPI 加密；agy 遵循 `.agy_env` 与 PowerShell profile 方式，Claude 使用原生 settings，Codex 0.172.0+ 使用原生 credential helper。
 - **可视化编辑**：调整模块位置、显示行、图标、颜色与分隔符；支持拖拽和上下移动。
 - **对齐的操作列**：列标题对应各项操作，滚动时固定；窄面板下模块名称与操作分行。
 - **实时模拟预览**：调整模型、上下文、费用和终端宽度等示例数据，预览显示效果。模拟数据不会发起模型请求。
@@ -117,9 +120,11 @@ npm.cmd run tauri -- build --bundles nsis --ci
 
 ```text
 src/components/statusline/       工作台、预览、操作控件与源码面板
+src/components/providers/        供应商列表、连接表单和确认窗口
 src/lib/statusline/              模块定义、脚本生成与模拟数据
 src/services/statusline.ts       前后端状态栏服务
 src-tauri/src/commands/          配置读写、预检、应用与备份恢复
+src-tauri/src/providers/         供应商存储、平台适配与凭据脚本
 locales/                        界面文案
 public/                         应用 Logo、CLI 图标与字体
 docs/                           用户与开发文档
@@ -132,6 +137,7 @@ docs/                           用户与开发文档
 - [用户指南](docs/userguide/userguide.md)
 - [开发文档索引](docs/developer/README.md)
 - [架构说明](docs/developer/architecture-guide.md)
+- [供应商接入与安全存储](docs/developer/providers.md)
 - 基础工程来自 [dannysmith/tauri-template](https://github.com/dannysmith/tauri-template)。
 - CLI 图标来自 [LobeHub Icons](public/icons/lobehub/README.md)，遵循其 [MIT 许可](public/icons/lobehub/LICENSE)。
 - 符号字体来自 Nerd Fonts，许可见 [LICENSE-NerdFonts.txt](public/LICENSE-NerdFonts.txt)。

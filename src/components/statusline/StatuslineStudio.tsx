@@ -59,6 +59,7 @@ import { SelectField } from './Fields'
 import { TitleOptions } from './TitleOptions'
 import { SourcePanel } from './SourcePanel'
 import { DiagnosticsPanel } from './DiagnosticsPanel'
+import { ProviderStudio } from '@/components/providers/ProviderStudio'
 
 const cliIcons = {
   agy: '/icons/lobehub/antigravity-color.svg',
@@ -647,6 +648,8 @@ export function StatuslineStudio() {
   const cli = useUIStore(state => state.statuslineCli)
   const setCli = useUIStore(state => state.setStatuslineCli)
   const navigationVisible = useUIStore(state => state.leftSidebarVisible)
+  const view = useUIStore(state => state.studioView)
+  const setView = useUIStore(state => state.setStudioView)
   const [drafts, setDrafts] = useState<Partial<Record<Cli, Draft>>>({})
   return (
     <div className="flex h-full min-h-0">
@@ -696,12 +699,42 @@ export function StatuslineStudio() {
           </nav>
         </aside>
       )}
-      <Workbench
-        key={cli}
-        cli={cli}
-        unsaved={drafts[cli]}
-        onChange={draft => setDrafts(current => ({ ...current, [cli]: draft }))}
-      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          className="flex shrink-0 gap-2 border-b px-5 py-2"
+          role="group"
+          aria-label={t('providers.workspaceView')}
+        >
+          <Button
+            variant={view === 'statusline' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={view === 'statusline'}
+            onClick={() => setView('statusline')}
+          >
+            {t('providers.statusline')}
+          </Button>
+          <Button
+            variant={view === 'providers' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={view === 'providers'}
+            onClick={() => setView('providers')}
+          >
+            {t('providers.title')}
+          </Button>
+        </div>
+        {view === 'providers' ? (
+          <ProviderStudio key={cli} cli={cli} />
+        ) : (
+          <Workbench
+            key={cli}
+            cli={cli}
+            unsaved={drafts[cli]}
+            onChange={draft =>
+              setDrafts(current => ({ ...current, [cli]: draft }))
+            }
+          />
+        )}
+      </div>
     </div>
   )
 }

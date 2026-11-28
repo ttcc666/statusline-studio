@@ -5,6 +5,7 @@
 
 pub mod notifications;
 pub mod preferences;
+pub mod providers;
 pub mod quick_pane;
 pub mod recovery;
 pub mod statusline;

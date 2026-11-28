@@ -15,6 +15,7 @@ Technical documentation for building and extending this app. These docs describe
 
 - [Statusline 扩展契约](./statusline-extensions.md)
 - [Statusline / Title 官方能力覆盖](./statusline-official-coverage.md)
+- [自定义供应商接入与安全存储](./providers.md)
 
 | Document                                      | Description                                     |
 | --------------------------------------------- | ----------------------------------------------- |
