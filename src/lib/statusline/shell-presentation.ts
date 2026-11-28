@@ -1,21 +1,26 @@
 import type { Draft, StatusModule } from './model'
-import { barStyles, modulePriority } from './presentation'
+import { resolveBar, modulePriority } from './presentation'
 import { psIconExpr, psSafeLiteral } from './powershell'
 import { powerShellFitAnsiLine } from './terminal-width'
 
 export function shellPresentation(draft: Draft) {
   const settings = draft.presentation
-  const [full, empty] = barStyles[settings.barStyle]
+  const bar = resolveBar(settings.barStyle, draft.customStyles.bar)
   return `${powerShellFitAnsiLine}
 $presentation = ${psSafeLiteral(JSON.stringify(settings))} | ConvertFrom-Json
+$bar = ${psSafeLiteral(JSON.stringify(bar))} | ConvertFrom-Json
 $thresholds = $presentation
 foreach ($entry in $presentation.modelThresholds) {
     if ($entry.model -ceq [string]$data.model.id) { $thresholds = $entry.thresholds; break }
 }
 function Gauge($value) {
-    if ($null -eq $value -or $presentation.barStyle -eq 'none') { return '' }
-    $filled = [int][math]::Floor([math]::Max(0, [math]::Min(100, [double]$value)) * 8 / 100 + 0.5)
-    return (${psSafeLiteral(full)} * $filled) + (${psSafeLiteral(empty)} * (8 - $filled)) + ' '
+    if ($null -eq $value) { return '' }
+    $percentage = "$([math]::Round($value))%"
+    if ($presentation.barStyle -eq 'none') { return $percentage }
+    $filled = [int][math]::Floor([math]::Max(0, [math]::Min(100, [double]$value)) * $bar.length / 100 + 0.5)
+    $text = $bar.prefix + ($bar.full * $filled) + ($bar.empty * ($bar.length - $filled)) + $bar.suffix
+    if ($bar.showPercentage) { $text += ' ' + $percentage }
+    return $text
 }
 function Eta([double]$seconds) {
     if ($seconds -le 0) { return 'refresh pending' }
@@ -32,9 +37,18 @@ function Metric-Color([string]$base, [string]$kind, $value) {
     if ($warn) { return '#f59e0b' }
     return '#22c55e'
 }
-function Paint([string]$color, [string]$text) {
-    if (${draft.useColors ? '$false' : '$true'} -or $null -ne [Environment]::GetEnvironmentVariable('NO_COLOR')) { return $text }
-    return C ([Convert]::ToInt32($color.Substring(1, 2), 16)) ([Convert]::ToInt32($color.Substring(3, 2), 16)) ([Convert]::ToInt32($color.Substring(5, 2), 16)) $text
+function Paint([string]$color, [string]$text, $style) {
+    $codes = @()
+    if (${draft.useColors ? '$true' : '$false'} -and $null -eq [Environment]::GetEnvironmentVariable('NO_COLOR')) {
+        if ($color) { $codes += '38;2;' + [Convert]::ToInt32($color.Substring(1, 2), 16) + ';' + [Convert]::ToInt32($color.Substring(3, 2), 16) + ';' + [Convert]::ToInt32($color.Substring(5, 2), 16) }
+        $background = ${psSafeLiteral(draft.useBg ? draft.bgColor : '')}
+        if ($background) { $codes += '48;2;' + [Convert]::ToInt32($background.Substring(1, 2), 16) + ';' + [Convert]::ToInt32($background.Substring(3, 2), 16) + ';' + [Convert]::ToInt32($background.Substring(5, 2), 16) }
+    }
+    if ($style.weight -eq 'bold') { $codes += '1' }
+    if ($style.italic) { $codes += '3' }
+    if ($style.underline) { $codes += '4' }
+    if ($codes.Count -gt 0) { return "$([char]27)[$($codes -join ';')m$text$([char]27)[0m" }
+    return $text
 }
 function Render-Row($items, [int]$width) {
     $active = @($items | Where-Object { -not [string]::IsNullOrEmpty($_.text) })
@@ -61,7 +75,9 @@ function Render-Row($items, [int]$width) {
     $output = @()
     foreach ($item in $active) {
         if ($output.Count -gt 0) { $output += Paint ${psSafeLiteral(draft.sepColor)} $item.sep }
-        $output += Paint $item.color ($item.icon + $item.text)
+        $label = Paint $item.color ($item.icon + $item.text) $item
+        if ($item.href) { $label = "$([char]27)]8;;$($item.href)$([char]27)\\$label$([char]27)]8;;$([char]27)\\" }
+        $output += $label
     }
     return Fit-AnsiLine ($output -join '') $width
 }
@@ -72,7 +88,8 @@ export function shellRow(
   modules: StatusModule[],
   values: Record<string, string>,
   context: string,
-  quotas: Record<string, string> = {}
+  quotas: Record<string, string> = {},
+  links = false
 ) {
   return (
     '@(\n' +
@@ -100,7 +117,7 @@ export function shellRow(
           previous &&
           ['modelName', 'effort', 'modelSlug'].includes(module.id) &&
           ['modelName', 'effort', 'modelSlug'].includes(previous.id)
-        return `    @{ index = ${index}; id = '${module.id}'; text = ${values[module.id]}; icon = ${icon}; sep = ${isModelSub ? '$plainDot' : '$plainSep'}; color = (Metric-Color '${module.color}' '${kind}' ${value}); priority = $(if (${kind ? `${value} -ne $null -and ` : ''}${kind === 'context' ? `${value} -ge $thresholds.contextWarn` : kind === 'quota' ? `${value} -le $thresholds.quotaWarn` : module.id === 'agentState' ? "$stateTxt -in @('CONFIRM!', 'REVIEW', 'ERROR')" : '$false'}) { 3 } else { ${modulePriority(module)} }) }`
+        return `    @{ index = ${index}; id = '${module.id}'; text = ${values[module.id]}; icon = ${icon}; sep = ${isModelSub ? '$plainDot' : '$plainSep'}; color = (Metric-Color '${module.color}' '${kind}' ${value}); weight = '${module.weight ?? 'normal'}'; italic = ${module.italic ? '$true' : '$false'}; underline = ${module.underline ? '$true' : '$false'}; href = ${psSafeLiteral(links ? (module.href ?? '') : '')}; priority = $(if (${kind ? `${value} -ne $null -and ` : ''}${kind === 'context' ? `${value} -ge $thresholds.contextWarn` : kind === 'quota' ? `${value} -le $thresholds.quotaWarn` : module.id === 'agentState' ? "$stateTxt -in @('CONFIRM!', 'REVIEW', 'ERROR')" : '$false'}) { 3 } else { ${modulePriority(module)} }) }`
       })
       .join(',\n') +
     '\n)'
@@ -111,7 +128,7 @@ export const claudeQuota = String.raw`
 function Claude-Quota($window, [string]$label) {
     if ($null -eq $window -or $null -eq $window.used_percentage) { return '' }
     $remaining = [math]::Max(0, 100 - [double]$window.used_percentage)
-    $text = "$label $(Gauge $remaining)$([math]::Round($remaining))%"
+    $text = "$label $(Gauge $remaining)"
     if ($null -ne $window.resets_at) { $text += ' (' + (Eta ([double]$window.resets_at - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())) + ')' }
     return $text
 }
@@ -141,7 +158,7 @@ foreach ($window in $windows) {
     $label = $window.Name
     if ($null -ne $q.remaining_fraction) {
         $remaining = [math]::Max(0, [math]::Min(100, [double]$q.remaining_fraction * 100))
-        $part = "$label $(Gauge $remaining)$([math]::Round($remaining))%"
+        $part = "$label $(Gauge $remaining)"
         if ($null -eq $quotaMin -or $remaining -lt $quotaMin) { $quotaMin = $remaining }
     } elseif ($null -ne $q.remaining_amount) {
         $part = "$label $($q.remaining_amount) left"

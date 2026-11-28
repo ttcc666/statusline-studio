@@ -28,6 +28,7 @@ function selected(cli: Cli, ids: string[]) {
   const draft = defaultDraft(cli)
   draft.mode = 'mcp'
   draft.oscTitleSync = false
+  draft.claudeTitleMode = 'unmanaged'
   draft.agyTitleMode = 'unmanaged'
   draft.autoTruncate = false
   draft.modules = draft.modules.map(module => ({
@@ -70,6 +71,7 @@ function execute(
             '-Diagnostic',
           ],
       {
+        windowsHide: true,
         input: JSON.stringify(payload),
         encoding: 'utf8',
         timeout: 10000,
@@ -340,6 +342,7 @@ describe.runIf(process.platform === 'win32')(
           },
         }
         const run = spawnSync('python.exe', [file], {
+          windowsHide: true,
           input:
             JSON.stringify(message) + '\n' + JSON.stringify(message) + '\n',
           encoding: 'utf8',
@@ -376,6 +379,7 @@ describe.runIf(process.platform === 'win32')(
           '{"id":"expired","expires":0}'
         )
         const result = spawnSync('python.exe', [file], {
+          windowsHide: true,
           input: JSON.stringify(message) + '\n',
           encoding: 'utf8',
           timeout: 10000,
@@ -541,7 +545,8 @@ describe.runIf(process.platform === 'win32')(
       expect(result.text).toContain('read 0.8k / write 0k / other 0.2k')
       expect(result.text).toContain('refresh pending')
       expect(
-        result.rows.flat().find(token => token.text.includes('20%'))?.color
+        result.rows[0]?.[0]?.children?.find(token => token.text.includes('20%'))
+          ?.color
       ).toBe('#ef4444')
       expect(
         execute('codex', draft, {
@@ -660,6 +665,7 @@ describe.runIf(process.platform === 'win32')(
             'powershell.exe',
             ['-NoProfile', '-File', file],
             {
+              windowsHide: true,
               input: JSON.stringify({
                 ...payload,
                 conversation_title: 'automatic',
@@ -683,6 +689,7 @@ describe.runIf(process.platform === 'win32')(
       const directory = mkdtempSync(join(tmpdir(), 'studio-git-'))
       const git = (...args: string[]) => {
         const result = spawnSync('git', args, {
+          windowsHide: true,
           cwd: directory,
           encoding: 'utf8',
         })
@@ -781,11 +788,11 @@ describe.runIf(process.platform === 'win32')(
         )
         const invoke = () =>
           new Promise<{ code: number | null; error: string }>(resolve => {
-            const process = spawn('powershell.exe', [
-              '-NoProfile',
-              '-File',
-              file,
-            ])
+            const process = spawn(
+              'powershell.exe',
+              ['-NoProfile', '-File', file],
+              { windowsHide: true }
+            )
             let error = ''
             process.stderr.on('data', data => {
               error += data

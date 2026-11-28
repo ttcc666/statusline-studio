@@ -1,5 +1,10 @@
 import type { Draft } from './model'
 
+// PowerShell 7.5+ otherwise converts ISO timestamp strings into DateTime values.
+export const shellPayload = `$jsonOptions = @{}
+if ($PSVersionTable.PSVersion -ge [version]'7.5') { $jsonOptions.DateKind = 'String' }
+$data = [Console]::In.ReadToEnd() | ConvertFrom-Json @jsonOptions`
+
 export function shellSeparator(state: Draft) {
   const padding = ' '.repeat(state.sepPad)
   return state.sepChar

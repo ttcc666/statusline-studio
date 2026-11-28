@@ -29,8 +29,16 @@ import {
 } from '@/lib/statusline/model'
 import { iconGlyph } from '@/lib/statusline/preview'
 import { modulePriority } from '@/lib/statusline/presentation'
-import { ColorField, ReorderList, TextField, ToggleField } from './Fields'
+import {
+  ColorField,
+  ReorderList,
+  SelectField,
+  TextField,
+  ToggleField,
+} from './Fields'
 import { cn } from '@/lib/utils'
+import type { Cli } from '@/lib/tauri-bindings'
+import { TextStyleFields } from './TextStyleFields'
 
 function ChooseIcon({
   item,
@@ -116,11 +124,13 @@ function ChooseIcon({
 }
 
 export function ModuleFields({
+  cli,
   draft,
   native,
   mcp,
   onChange,
 }: {
+  cli: Cli
   draft: Draft
   native: boolean
   mcp: boolean
@@ -129,11 +139,24 @@ export function ModuleFields({
   const { t, i18n } = useTranslation()
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const selected = new Set(draft.native)
   const fieldName = (item: StatusModule) =>
-    i18n.language.startsWith('zh') ? item.name : (item.field ?? item.id)
+    i18n.language.startsWith('zh')
+      ? item.name
+      : item.id.startsWith('data:')
+        ? `JSON · ${item.field}`
+        : (item.field ?? item.id)
   const matches = (value: string) =>
     value.toLowerCase().includes(search.trim().toLowerCase())
+  const visibleModule = (item: StatusModule) =>
+    (!category || item.cat === category) &&
+    [item.name, item.id, item.field ?? ''].some(matches) &&
+    (!item.id.startsWith('data:') ||
+      item.row > 0 ||
+      showAdvanced ||
+      Boolean(search.trim()) ||
+      category.startsWith('JSON'))
   const changeModule = (id: string, value: Partial<StatusModule>) =>
     onChange({
       ...draft,
@@ -242,11 +265,12 @@ export function ModuleFields({
           )}
         </div>
       </Field>
-      {!draft.modules.some(
-        item =>
-          (!category || item.cat === category) &&
-          [item.name, item.id, item.field ?? ''].some(matches)
-      ) && (
+      <ToggleField
+        label={t('studio.showOfficialFields')}
+        value={showAdvanced}
+        onChange={setShowAdvanced}
+      />
+      {!draft.modules.some(visibleModule) && (
         <p className="py-6 text-center text-sm text-muted-foreground">
           {t('studio.noModules')}
         </p>
@@ -271,10 +295,7 @@ export function ModuleFields({
         items={draft.modules}
         identify={item => item.id}
         name={fieldName}
-        visible={item =>
-          (!category || item.cat === category) &&
-          [item.name, item.id, item.field ?? ''].some(matches)
-        }
+        visible={visibleModule}
         onChange={modules => onChange({ ...draft, modules })}
       >
         {item => (
@@ -293,6 +314,11 @@ export function ModuleFields({
               <div className="truncate text-sm font-medium">
                 {fieldName(item)}
               </div>
+              <TextStyleFields
+                cli={cli}
+                item={item}
+                onChange={value => changeModule(item.id, value)}
+              />
               {!mcp && draft.presentation.adaptiveLayout && (
                 <select
                   className="mt-1 max-w-full rounded border bg-background text-xs"
@@ -337,8 +363,11 @@ export function ModuleFields({
                 <SelectContent>
                   <SelectGroup>
                     <SelectItem value="0">{t('studio.hidden')}</SelectItem>
-                    <SelectItem value="1">{t('studio.line1')}</SelectItem>
-                    <SelectItem value="2">{t('studio.line2')}</SelectItem>
+                    {Array.from({ length: draft.rowCount }, (_, index) => (
+                      <SelectItem key={index + 1} value={String(index + 1)}>
+                        {t('studio.rowNumber', { row: index + 1 })}
+                      </SelectItem>
+                    ))}
                   </SelectGroup>
                 </SelectContent>
               </Select>
@@ -356,6 +385,7 @@ export function ModuleFields({
               onChange={hex => changeModule(item.id, { hex, showIcon: true })}
             />
             <ColorField
+              codex={mcp}
               value={item.color}
               label={t('studio.moduleColor', { item: fieldName(item) })}
               onChange={color => changeModule(item.id, { color })}
@@ -374,28 +404,75 @@ export function TitleFields({
   draft: Draft
   onChange: (draft: Draft) => void
 }) {
-  const { i18n } = useTranslation()
+  const { i18n, t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
+  const id = useId()
+  const matches = (item: Draft['titleItems'][number]) =>
+    (!category || (item.category ?? 'preset') === category) &&
+    [item.name, item.id, item.desc].some(value =>
+      value.toLowerCase().includes(query.trim().toLowerCase())
+    )
+  const categories = [
+    ...new Set(draft.titleItems.map(item => item.category ?? 'preset')),
+  ]
   return (
-    <ReorderList
-      items={draft.titleItems}
-      identify={item => item.id}
-      name={item => (i18n.language.startsWith('zh') ? item.name : item.id)}
-      onChange={titleItems => onChange({ ...draft, titleItems })}
-    >
-      {item => (
-        <ToggleField
-          label={i18n.language.startsWith('zh') ? item.name : item.id}
-          value={item.enabled}
-          onChange={enabled =>
-            onChange({
-              ...draft,
-              titleItems: draft.titleItems.map(field =>
-                field.id === item.id ? { ...field, enabled } : field
-              ),
-            })
-          }
+    <>
+      <search className="space-y-2">
+        <Field>
+          <FieldLabel htmlFor={id}>{t('studio.searchTitles')}</FieldLabel>
+          <Input
+            id={id}
+            type="search"
+            value={query}
+            maxLength={128}
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={event => setQuery(event.target.value)}
+          />
+        </Field>
+        <SelectField
+          label={t('studio.category')}
+          value={category}
+          options={[
+            ['', t('studio.all')],
+            ...categories.map(
+              value =>
+                [
+                  value,
+                  value === 'preset' ? t('studio.titlePresetCategory') : value,
+                ] as const
+            ),
+          ]}
+          onChange={setCategory}
         />
+      </search>
+      {!draft.titleItems.some(matches) && (
+        <p className="text-sm text-muted-foreground">{t('studio.noModules')}</p>
       )}
-    </ReorderList>
+      <ReorderList
+        items={draft.titleItems}
+        visible={matches}
+        identify={item => item.id}
+        name={item => (i18n.language.startsWith('zh') ? item.name : item.id)}
+        onChange={titleItems => onChange({ ...draft, titleItems })}
+      >
+        {item => (
+          <ToggleField
+            label={i18n.language.startsWith('zh') ? item.name : item.id}
+            value={item.enabled}
+            onChange={enabled =>
+              onChange({
+                ...draft,
+                titleItems: draft.titleItems.map(field =>
+                  field.id === item.id ? { ...field, enabled } : field
+                ),
+              })
+            }
+          />
+        )}
+      </ReorderList>
+    </>
   )
 }

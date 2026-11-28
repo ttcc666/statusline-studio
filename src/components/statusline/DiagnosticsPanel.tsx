@@ -41,7 +41,8 @@ export function DiagnosticsPanel({
           cli,
           script,
           JSON.stringify(parsed),
-          draft.sim.columns
+          draft.sim.columns,
+          draft.sim.terminalLines
         )
       )
       if (!result.success)

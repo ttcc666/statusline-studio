@@ -116,7 +116,7 @@ export const agyModules: StatusModule[] = [
     cat: '费用与配额',
     name: '今日累计花费',
     field: '本地跨会话账本累加',
-    desc: '按自然日汇总所有会话花费',
+    desc: '本机已观察会话的当日增量估算；无历史基线时计入首次累计值',
     row: 1,
     showIcon: true,
     hex: 'F073',
@@ -325,8 +325,8 @@ export const agyModules: StatusModule[] = [
 export const agyTitles: TitleItem[] = [
   {
     id: 'spinner',
-    name: '动态转圈指示器',
-    desc: '运行时显示旋转动画（标签页闪烁时建议关闭）',
+    name: '活动指示器',
+    desc: '运行时显示 *，随 CLI 状态更新',
     enabled: false,
   },
   {
@@ -456,7 +456,7 @@ export const claudeModules: StatusModule[] = [
     cat: '费用与配额',
     name: '今日累计花费',
     field: '本地跨会话账本累加',
-    desc: '按自然日汇总本机已记录的 Claude Code 会话估算费用',
+    desc: '本机已观察会话的当日增量估算；无历史基线时计入首次累计值',
     row: 1,
     showIcon: true,
     hex: 'F073',
@@ -678,7 +678,7 @@ export const codexModules: StatusModule[] = [
     id: 'todayCost',
     cat: '费用与任务',
     name: '今日累计花费',
-    desc: '跨线程按自然日汇总今日花费',
+    desc: '本机已观察线程的当日增量估算；无历史基线时计入首次累计值',
     showIcon: true,
     hex: 'F019E',
     color: '#f43f5e',
@@ -748,7 +748,7 @@ export const codexModules: StatusModule[] = [
 
 export const codexTitles: TitleItem[] = [
   {
-    id: 'spinner',
+    id: 'activity',
     name: '动态转圈动画',
     desc: '任务运行时显示盲文旋转指示器（若标签页闪烁建议关闭）',
     enabled: false,
@@ -765,7 +765,12 @@ export const codexTitles: TitleItem[] = [
     desc: '在多个终端标签页中快速区分 Codex 会话',
     enabled: true,
   },
-  { id: 'project', name: '项目名称', desc: '当前工作区项目名', enabled: true },
+  {
+    id: 'project-name',
+    name: '项目名称',
+    desc: '当前工作区项目名',
+    enabled: true,
+  },
   {
     id: 'git-branch',
     name: 'Git 分支',
@@ -778,13 +783,39 @@ export const codexTitles: TitleItem[] = [
     desc: '在窗口标题展示模型名称',
     enabled: false,
   },
-  { id: 'thread', name: '线程标题', desc: '当前会话线程名', enabled: false },
+  {
+    id: 'thread-title',
+    name: '线程标题',
+    desc: '当前线程标题，未命名时使用线程 ID',
+    enabled: false,
+  },
   {
     id: 'task-progress',
     name: '任务进度',
     desc: 'Checklist 最新完成比例',
     enabled: false,
   },
+  ...(
+    [
+      ['current-dir', '当前目录'],
+      ['thread-name', '线程名称（未命名时隐藏）'],
+      ['thread-id', '完整线程 ID'],
+      ['context-remaining', '上下文剩余百分比'],
+      ['context-used', '上下文已用百分比'],
+      ['five-hour-limit', '主窗口剩余配额'],
+      ['weekly-limit', '次窗口剩余配额'],
+      ['codex-version', 'Codex 版本'],
+      ['used-tokens', '已用 Token'],
+      ['total-input-tokens', '总输入 Token'],
+      ['total-output-tokens', '总输出 Token'],
+      ['thread-credits', '线程 Credits（Enterprise）'],
+      ['estimated-thread-cost', '线程估算费用（Enterprise）'],
+      ['fast-mode', '服务层级'],
+      ['daybreak', 'Daybreak 模式'],
+      ['model-with-reasoning', '模型与推理档位'],
+      ['reasoning', '推理档位'],
+    ] as const
+  ).map(([id, name]) => ({ id, name, desc: id, enabled: false })),
 ]
 
 export const nerdIcons = [

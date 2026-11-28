@@ -22,11 +22,23 @@ export function terminalCellWidth(character: string) {
 // Walk ANSI tags and Unicode scalars separately, then keep the last whole
 // scalar that fits before the ellipsis. Colors occupy no terminal cells.
 export const powerShellFitAnsiLine = String.raw`
+function Get-CellWidth([string]$text) {
+    $text = $text -replace '\x1b\[[0-9;]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)', ''
+    $width = 0
+    foreach ($token in [regex]::Matches($text, '[\uD800-\uDBFF][\uDC00-\uDFFF]|.')) {
+        $code = [char]::ConvertToUtf32($token.Value, 0)
+        $category = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($token.Value, 0)
+        if ($code -lt 32 -or $category -in @('NonSpacingMark','SpacingCombiningMark','EnclosingMark','Format')) { continue }
+        if (${wideRanges.map(([start, end]) => `($code -ge ${start} -and $code -le ${end})`).join(' -or ')}) { $width += 2 } else { $width++ }
+    }
+    return $width
+}
 function Fit-AnsiLine([string]$line, [int]$maxW) {
-    if ($maxW -le 0 -or [string]::IsNullOrEmpty($line)) { return $line }
+    if ($maxW -eq 0) { return '' }
+    if ($maxW -lt 0 -or [string]::IsNullOrEmpty($line)) { return $line }
     $visible = 0
     $cut = 0
-    $tokens = [regex]::Matches($line, '\x1b\[[0-9;]*m|[\uD800-\uDBFF][\uDC00-\uDFFF]|.')
+    $tokens = [regex]::Matches($line, '\x1b\[[0-9;]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)|[\uD800-\uDBFF][\uDC00-\uDFFF]|.')
     foreach ($token in $tokens) {
         $text = $token.Value
         if ($text[0] -ne [char]27) {
@@ -41,7 +53,10 @@ function Fit-AnsiLine([string]$line, [int]$maxW) {
             }
         }
         if ($visible -ge $maxW) {
-            if ($visible -gt $maxW) { return $line.Substring(0, $cut) + "…$([char]27)[0m" }
+            if ($visible -gt $maxW) {
+                $closeLink = if ($line.Contains("$([char]27)]8;")) { "$([char]27)]8;;$([char]27)\" } else { '' }
+                return $line.Substring(0, $cut) + "…$closeLink$([char]27)[0m"
+            }
         } else {
             $cut = $token.Index + $token.Length
         }

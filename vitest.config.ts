@@ -12,6 +12,9 @@ export default defineConfig({
   ],
   test: {
     globals: true,
+    // Script integration suites spawn several runtimes internally. Bound file
+    // concurrency so CPU starvation does not consume the ledger lock timeout.
+    maxWorkers: 2,
     environment: 'jsdom',
     // Node 25+ ships a global localStorage that is undefined without
     // --localstorage-file and shadows jsdom's, so turn it off in test workers.

@@ -102,6 +102,7 @@ describe('Workbench controls', () => {
     const onChange = vi.fn()
     render(
       <ModuleFields
+        cli="agy"
         draft={draft}
         native={false}
         mcp={false}
@@ -126,7 +127,13 @@ describe('Workbench controls', () => {
     function NativeEditor() {
       const [draft, setDraft] = useState(defaultDraft('codex'))
       return (
-        <ModuleFields draft={draft} native mcp={false} onChange={setDraft} />
+        <ModuleFields
+          cli="codex"
+          draft={draft}
+          native
+          mcp={false}
+          onChange={setDraft}
+        />
       )
     }
     render(<NativeEditor />)

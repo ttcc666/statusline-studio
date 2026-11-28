@@ -20,6 +20,11 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { moveItem } from '@/lib/statusline/model'
 import { cn } from '@/lib/utils'
+import {
+  codexColors,
+  displayColor,
+  validColor,
+} from '@/lib/statusline/capabilities'
 
 export function ToggleField({
   label,
@@ -108,11 +113,13 @@ export function SelectField({
   value,
   options,
   onChange,
+  description,
 }: {
   label: string
   value: string
   options: readonly (readonly [string, string])[]
   onChange: (value: string) => void
+  description?: string
 }) {
   const id = useId()
   return (
@@ -122,7 +129,11 @@ export function SelectField({
         value={value || '__empty__'}
         onValueChange={next => onChange(next === '__empty__' ? '' : next)}
       >
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger
+          id={id}
+          className="w-full"
+          aria-describedby={description ? `${id}-description` : undefined}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -135,6 +146,11 @@ export function SelectField({
           </SelectGroup>
         </SelectContent>
       </Select>
+      {description && (
+        <FieldDescription id={`${id}-description`}>
+          {description}
+        </FieldDescription>
+      )}
     </Field>
   )
 }
@@ -158,16 +174,18 @@ export function ColorField({
   label,
   value,
   onChange,
+  codex = false,
 }: {
   label: string
   value: string
   onChange: (value: string) => void
+  codex?: boolean
 }) {
   const { t } = useTranslation()
   const id = useId()
   const [open, setOpen] = useState(false)
   const [input, setInput] = useState(value)
-  const valid = /^#[0-9a-f]{6}$/i.test(input)
+  const valid = validColor(input, codex)
   return (
     <Popover
       open={open}
@@ -185,7 +203,7 @@ export function ColorField({
         >
           <span
             className="size-4 rounded-sm border border-black/15"
-            style={{ backgroundColor: value }}
+            style={{ backgroundColor: displayColor(value) }}
           />
         </Button>
       </PopoverTrigger>
@@ -195,12 +213,28 @@ export function ColorField({
           onSubmit={event => {
             event.preventDefault()
             if (valid) {
-              onChange(input.toUpperCase())
+              onChange(input.startsWith('#') ? input.toUpperCase() : input)
               setOpen(false)
             }
           }}
         >
           <p className="text-sm font-medium">{label}</p>
+          <SelectField
+            label={t('studio.colorSource')}
+            value={value.startsWith('#') ? 'rgb' : value}
+            options={[
+              ['', t('studio.terminalDefault')],
+              ['rgb', t('studio.rgbColor')],
+              ...(codex
+                ? codexColors.map(color => [color, color] as const)
+                : []),
+            ]}
+            onChange={color => {
+              const next = color === 'rgb' ? '#FFFFFF' : color
+              setInput(next)
+              onChange(next)
+            }}
+          />
           <div className="grid grid-cols-6 gap-2">
             {palette.map(color => (
               <Button

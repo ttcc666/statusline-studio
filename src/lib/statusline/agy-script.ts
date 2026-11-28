@@ -1,9 +1,13 @@
 import type { Draft } from './model'
+import { shellModelTitle, shellOscTitle } from './shell-title'
+import { shellFieldExpressions, shellFields } from './shell-fields'
 import { shellPresentation, shellRow, agyQuota } from './shell-presentation'
 import { shellGit } from './git-script'
 import { agyActivity } from './agy-title-script'
 import { shellCapture } from './capture-script'
-import { psSafeLiteral, shellSeparator } from './powershell'
+import { shellDailyCost } from './daily-cost'
+import { shellLayout } from './shell-layout'
+import { psSafeLiteral, shellSeparator, shellPayload } from './powershell'
 
 export function generateAgyScript(state: Draft) {
   const { inPrice, outPrice } = state
@@ -11,18 +15,15 @@ export function generateAgyScript(state: Draft) {
   const dotStr = state.syncSubSepPad
     ? `${' '.repeat(state.sepPad)}·${' '.repeat(state.sepPad)}`
     : ' · '
-  const autoTruncate = state.autoTruncate
   const costSource = state.costSource
 
-  const line1Mods = state.modules.filter(m => m.row === 1)
-  const line2Mods = state.modules.filter(m => m.row === 2)
-
   const valExprMap: Record<string, string> = {
+    ...shellFieldExpressions('agy'),
     modelName: '$cleanName',
     effort: '$effortTxt',
     modelSlug: '$slugId',
     context:
-      '$(if ($null -ne $ctxPct) { "$(Gauge $ctxPct)$ctxPct%" + $(if ($tokLabel) { " · $tokLabel" }) })',
+      '$(if ($null -ne $ctxPct) { "$(Gauge $ctxPct)" + $(if ($tokLabel) { " · $tokLabel" }) })',
     ctxRemain: '$(if ($null -ne $remPct) { "$remPct% left" })',
     tokenDetail:
       '$(if ($null -ne $data.context_window.total_input_tokens -or $null -ne $data.context_window.total_output_tokens) { "$totInLabel in / $totOutLabel out" })',
@@ -51,28 +52,29 @@ export function generateAgyScript(state: Draft) {
     cliVersion: '$verTxt',
     gitDiff: '$gitDiff',
   }
-  const l1Code = shellRow(line1Mods, valExprMap, '$ctxPct', {
-    quota: '$quotaMin',
-  })
-  const l2Code = shellRow(line2Mods, valExprMap, '$ctxPct', {
-    quota: '$quotaMin',
-  })
-
-  const truncHelper = autoTruncate
-    ? `
+  const rows = Array.from(
+    { length: state.rowCount },
+    (_, index) =>
+      `@{ items = ${shellRow(
+        state.modules.filter(m => m.row === index + 1),
+        valExprMap,
+        '$ctxPct',
+        { quota: '$quotaMin' }
+      )} }`
+  ).join(',\n')
+  const truncHelper = `
 # 按 terminal_width 安全截断超宽行（忽略 ANSI 颜色序列长度）
-$termWidth = if ($data -and $null -ne $data.terminal_width -and [int]$data.terminal_width -gt 20) { [int]$data.terminal_width - 2 } else { 0 }
+$termWidth = if ($data -and $null -ne $data.terminal_width -and [int]$data.terminal_width -gt ${state.border.style === 'none' ? 20 : 0}) { [math]::Max(0, [int]$data.terminal_width - 2) } else { -1 }
 `
-    : `
-$termWidth = 0`
 
   return `param([switch]$Diagnostic)
+# Statusline Studio OSC title: ${state.oscTitleSync ? 'on' : 'off'}
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
-$raw = [Console]::In.ReadToEnd()
+${shellPayload}
 
 $baseDir = $PSScriptRoot
-$data = $raw | ConvertFrom-Json
+${shellFields('agy', state)}
 ${shellCapture('agy')}
 
 # API 单价回退配置（美元 / 百万 Token）
@@ -91,9 +93,7 @@ function Fmt-K([double]$n) {
     return "0k"
 }
 
-# TrueColor ANSI 渲染
-$e = [char]27
-function C($r, $g, $b, $txt) { "$e[38;2;\${r};\${g};\${b}m$txt$e[0m" }
+# ANSI 样式渲染
 $plainSep = ${psSafeLiteral(sepStr)}
 $plainDot = ${psSafeLiteral(dotStr)}
 ${shellPresentation(state)}
@@ -157,27 +157,8 @@ $sessCostTxt = if ($null -ne $sessCostVal) { "\`$$($sessCostVal.ToString('0.00')
 $subCostVal = if ($data -and $data.cost -and $null -ne $data.cost.subagent_usd) { [double]$data.cost.subagent_usd } else { 0.0 }
 $subCostTxt = if ($subCostVal -gt 0) { "+\`$$($subCostVal.ToString('0.00')) sub" } else { "" }
 
-$todayStr   = Get-Date -Format "yyyy-MM-dd"
 $sessId     = if ($data -and $data.session_id) { [string]$data.session_id } else { "default" }
-$ledgerPath = "$baseDir\\daily_cost.json"
-$sessions   = @{}
-if (-not $Diagnostic) {
-    if (Test-Path $ledgerPath) {
-        $ledger = Get-Content $ledgerPath -Raw | ConvertFrom-Json
-        if ($ledger.date -eq $todayStr -and $ledger.sessions) {
-            foreach ($p in $ledger.sessions.PSObject.Properties) {
-                $sessions[$p.Name] = [double]$p.Value
-            }
-        }
-    }
-}
-$prevCost = if ($sessions.ContainsKey($sessId)) { [double]$sessions[$sessId] } else { 0.0 }
-if ($null -ne $sessCostVal) { $sessions[$sessId] = [math]::Max($prevCost, $sessCostVal) }
-$todayCostVal = ($sessions.Values | Measure-Object -Sum).Sum
-if (-not $Diagnostic) {
-    @{ date = $todayStr; sessions = $sessions } | ConvertTo-Json -Depth 5 | Set-Content $ledgerPath -Encoding UTF8
-}
-$todayCostTxt = if ($Diagnostic) { '' } else { "\`$$($todayCostVal.ToString('0.00')) today" }
+${shellDailyCost}
 
 # 5. 配额窗口与账号信息 (quota.* / plan_tier / email)
 ${agyQuota(state.quotaPool)}
@@ -283,43 +264,29 @@ $verTxt = if ($data -and $data.version) {
 } else { "" }
 ${truncHelper}
 
-# 同步终端窗口/标签页标题 (OSC 0 写入 CONOUT$，不占用状态栏输出宽度)
+# 同步终端窗口/标签页标题（使用控制台标题 API，不占用状态栏输出宽度）
 ${(() => {
   if (!state.oscTitleSync) return '# (已关闭 OSC 0 标题同步)'
   const titlePsMap: Record<string, string> = {
-    spinner: '$(if ($agentState -ne "idle") { "⠋" } else { "•" })',
+    ...shellFieldExpressions('agy'),
+    spinner:
+      '$(if ($stateTxt -in @("WORKING", "TOOL") -or $runningAgents -gt 0) { "*" })',
     agentState: '$stateTxt',
     appName: '"agy"',
     folder: '$dirName',
     vcsBranch: '$vcsText',
-    model:
-      '$(if ($effortTxt) { "$cleanName · $effortTxt" } else { $cleanName })',
+    model: '$(Title-Model $data.model.display_name $data.model.effort)',
     convTitle: '$titleTxt',
     taskCount: '$taskTxt',
   }
-  const exprLines = state.titleItems
+  const expressions = state.titleItems
     .filter(t => t.enabled && titlePsMap[t.id])
-    .map(t => '    ' + titlePsMap[t.id])
-    .join(',\n')
-  if (!exprLines) return '# (未启用任何标题栏字段)'
-  return `$titleExprs = @(
-${exprLines}
-) | Where-Object { -not [string]::IsNullOrEmpty($_) }
-if (-not $Diagnostic -and $titleExprs.Count -gt 0) {
-    try {
-        $winTitle = $titleExprs -join " · "
-        [System.IO.File]::WriteAllText("\\\\.\\CONOUT$", "$([char]27)]0;$winTitle$([char]7)", [System.Text.Encoding]::UTF8)
-    } catch {}
-}`
+    .map(t => titlePsMap[t.id] as string)
+  return shellModelTitle + shellOscTitle(expressions)
 })()}
 
 # 组装输出行
-$parts1 = ${l1Code}
-$line1 = Render-Row $parts1 $termWidth
-if ($line1) { [Console]::WriteLine($line1) }
-
-$parts2 = ${l2Code}
-$line2 = Render-Row $parts2 $termWidth
-if ($line2) { [Console]::WriteLine($line2) }
+${shellLayout(state)}
+Write-Layout @(${rows}) $termWidth -1
 `
 }

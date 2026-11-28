@@ -26,10 +26,16 @@ if (-not $Diagnostic) {
                     function Select-Capture($value, $schema) {
                         if ($null -eq $value) { return $null }
                         if ($schema -is [string]) {
-                            if ($schema -eq 'private') { return '[redacted]' }
-                            if ($schema -eq 'string' -and $value -is [string]) { return ($value -replace '[\\x00-\\x1f\\x7f-\\x9f]', ' ') }
+                            if ($schema -in @('private','string') -and $value -is [string]) {
+                                if ($value.Length -gt 4096) { throw 'Capture string exceeds 4096 characters' }
+                                if ($schema -eq 'private') { return '[redacted]' }
+                                return ($value -replace '[\\x00-\\x1f\\x7f-\\x9f]', ' ')
+                            }
                             if ($schema -eq 'boolean' -and $value -is [bool]) { return $value }
-                            if ($schema -in @('number','percent','fraction') -and $value -is [ValueType] -and $value -isnot [bool]) { return $value }
+                            if ($schema -in @('number','delta','percent','fraction') -and $value -is [ValueType] -and $value -isnot [bool]) {
+                                if ([double]::IsNaN($value) -or [double]::IsInfinity($value) -or ($schema -ne 'delta' -and $value -lt 0) -or ($schema -eq 'percent' -and $value -gt 100) -or ($schema -eq 'fraction' -and $value -gt 1)) { throw 'Invalid capture number' }
+                                return $value
+                            }
                             throw 'Unexpected capture field type'
                         }
                         if ($schema -is [array]) {
@@ -37,7 +43,18 @@ if (-not $Diagnostic) {
                             $items = @($value | ForEach-Object { Select-Capture $_ $schema[0] })
                             return ,$items
                         }
+                        if ($value -isnot [PSCustomObject]) { throw 'Unexpected capture object' }
                         $result = @{}
+                        if ($null -ne $schema.PSObject.Properties['*']) {
+                            $result = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+                            $properties = @($value.PSObject.Properties)
+                            if ($properties.Count -gt 256) { throw 'Unexpected capture dictionary' }
+                            foreach ($property in $properties) {
+                                if ($property.Name.Length -gt 256 -or $property.Name -match '[\\x00-\\x1f\\x7f-\\x9f]') { throw 'Invalid capture dictionary key' }
+                                $result[$property.Name] = Select-Capture $property.Value $schema.'*'
+                            }
+                            return $result
+                        }
                         foreach ($property in $schema.PSObject.Properties) {
                             if ($null -ne $value.PSObject.Properties[$property.Name]) {
                                 $result[$property.Name] = Select-Capture $value.($property.Name) $property.Value
@@ -96,19 +113,29 @@ def _capture(state):
             if value is None:
                 return None
             if isinstance(schema, str):
-                if schema == "private":
-                    return "[redacted]"
-                if schema == "string" and isinstance(value, str):
+                if schema in ("private", "string") and isinstance(value, str):
+                    if len(value.encode("utf-16-le")) // 2 > 4096:
+                        raise ValueError("Capture string exceeds 4096 characters")
+                    if schema == "private":
+                        return "[redacted]"
                     return "".join(" " if ord(char) < 32 or 127 <= ord(char) <= 159 else char for char in value)
                 if schema == "boolean" and isinstance(value, bool):
                     return value
-                if schema in ("number", "percent", "fraction") and type(value) in (int, float):
+                if schema in ("number", "delta", "percent", "fraction") and type(value) in (int, float):
+                    if not -float("inf") < value < float("inf") or (schema != "delta" and value < 0) or (schema == "percent" and value > 100) or (schema == "fraction" and value > 1):
+                        raise ValueError("Invalid capture number")
                     return value
                 raise ValueError("Unexpected capture field type")
             if isinstance(schema, list):
                 if not isinstance(value, list) or len(value) > 256:
                     raise ValueError("Unexpected capture array")
                 return [select(item, schema[0]) for item in value]
+            if not isinstance(value, dict):
+                raise ValueError("Unexpected capture object")
+            if "*" in schema:
+                if len(value) > 256 or any(len(key) > 256 or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in key) for key in value):
+                    raise ValueError("Invalid capture dictionary")
+                return {key: select(item, schema["*"]) for key, item in value.items()}
             return {key: select(value[key], child) for key, child in schema.items() if key in value}
         sample = json.dumps(select(state, CAPTURE_SCHEMA), ensure_ascii=False)
         if len(sample.encode("utf-8")) > 262144:

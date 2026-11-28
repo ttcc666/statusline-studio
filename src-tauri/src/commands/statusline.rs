@@ -72,6 +72,16 @@ pub enum Mode {
 pub enum AgyTitleMode {
     Native,
     Osc,
+    Paused,
+    Unmanaged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeTitleMode {
+    Native,
+    Osc,
+    Disabled,
     Unmanaged,
 }
 
@@ -83,6 +93,9 @@ pub struct DeployRequest {
     script: Option<String>,
     title_script: Option<String>,
     agy_title_mode: Option<AgyTitleMode>,
+    claude_title_mode: Option<ClaudeTitleMode>,
+    terminal_title_from_rename: Option<bool>,
+    terminal_progress_bar_enabled: Option<bool>,
     status_fields: Vec<String>,
     use_colors: bool,
     title_fields: Option<Vec<String>>,
@@ -90,6 +103,9 @@ pub struct DeployRequest {
     padding: u8,
     refresh_interval: u32,
     hide_vim_indicator: bool,
+    agy_enabled: Option<bool>,
+    agy_stack: Option<bool>,
+    agy_padding: Option<u8>,
 }
 
 #[derive(Serialize, Type)]
@@ -135,6 +151,8 @@ struct Backup {
     previous: Option<String>,
     files: Vec<FileChange>,
     original_title: Option<OriginalValue>,
+    #[serde(default)]
+    managed_claude_title: Option<Json>,
     #[serde(default)]
     original_agy_title: Option<OriginalValue>,
     #[serde(default)]
@@ -527,7 +545,7 @@ fn codex_config(
             changes,
             "tui",
             "status_line_provider",
-            None,
+            Some(value("default")),
             false,
         );
     }
@@ -632,6 +650,7 @@ fn shell_config(
     bytes: Option<&[u8]>,
     changes: &mut Vec<Change>,
     original_title: &mut Option<OriginalValue>,
+    managed_title: &mut Option<Json>,
 ) -> Result<Vec<u8>> {
     let mut settings = parse_settings(path, bytes)?;
     if request.mode == Mode::TitleOnly {
@@ -648,6 +667,17 @@ fn shell_config(
         .ok_or("settings.json: statusLine must be an object")?;
     status.insert("type".into(), json!("command"));
     status.insert("command".into(), json!(command));
+    if request.cli == Cli::Agy {
+        for (key, new_value) in [
+            ("enabled", request.agy_enabled.map(Json::Bool)),
+            ("stack_with_default", request.agy_stack.map(Json::Bool)),
+            ("padding", request.agy_padding.map(|padding| json!(padding))),
+        ] {
+            if let Some(value) = new_value {
+                status.insert(key.into(), value);
+            }
+        }
+    }
     if request.cli == Cli::Claude {
         status.insert("padding".into(), json!(request.padding));
         for (key, new_value) in [
@@ -657,7 +687,7 @@ fn shell_config(
             ),
             (
                 "hideVimModeIndicator",
-                request.hide_vim_indicator.then_some(Json::Bool(true)),
+                Some(Json::Bool(request.hide_vim_indicator)),
             ),
         ] {
             if let Some(new_value) = new_value {
@@ -666,22 +696,60 @@ fn shell_config(
                 status.remove(key);
             }
         }
-        if request.osc_title || original_title.is_some() {
+        for (key, new_value) in [
+            (
+                "terminalTitleFromRename",
+                request.terminal_title_from_rename,
+            ),
+            (
+                "terminalProgressBarEnabled",
+                request.terminal_progress_bar_enabled,
+            ),
+        ] {
+            if let Some(new_value) = new_value {
+                let old = settings.insert(key.into(), json!(new_value));
+                if old != Some(json!(new_value)) {
+                    changes.push(change(
+                        path,
+                        key,
+                        old.map(|v| v.to_string()),
+                        Some(new_value.to_string()),
+                    ));
+                }
+            }
+        }
+        let title_mode = request.claude_title_mode.unwrap_or(if request.osc_title {
+            ClaudeTitleMode::Osc
+        } else {
+            ClaudeTitleMode::Unmanaged
+        });
+        // Old backups only recorded the previous value, and always owned "1".
+        if managed_title.is_none() && original_title.is_some() {
+            *managed_title = Some(json!("1"));
+        }
+        if title_mode != ClaudeTitleMode::Unmanaged || managed_title.is_some() {
             let env = settings.entry("env").or_insert_with(|| json!({}));
             let env = env
                 .as_object_mut()
                 .ok_or("settings.json: env must be an object")?;
             let old = env.get(CLAUDE_TITLE).cloned();
-            let owned_value = json!("1");
-            if request.osc_title && old.as_ref() != Some(&owned_value) {
-                *original_title = Some(
-                    old.clone()
-                        .map_or(OriginalValue::Absent, OriginalValue::Present),
-                );
-                env.insert(CLAUDE_TITLE.into(), owned_value);
-            } else if !request.osc_title {
+            if title_mode != ClaudeTitleMode::Unmanaged {
+                if managed_title.is_none() || old != *managed_title {
+                    *original_title = Some(
+                        old.clone()
+                            .map_or(OriginalValue::Absent, OriginalValue::Present),
+                    );
+                }
+                let owned_value = json!(if title_mode == ClaudeTitleMode::Native {
+                    "0"
+                } else {
+                    "1"
+                });
+                env.insert(CLAUDE_TITLE.into(), owned_value.clone());
+                *managed_title = Some(owned_value);
+            } else {
                 let prior = original_title.take();
-                if old.as_ref() == Some(&owned_value) {
+                if old == *managed_title {
                     match prior {
                         Some(OriginalValue::Absent) => {
                             env.remove(CLAUDE_TITLE);
@@ -692,6 +760,7 @@ fn shell_config(
                         None => {}
                     }
                 }
+                *managed_title = None;
             }
             if env.get(CLAUDE_TITLE) != old.as_ref() {
                 changes.push(change(
@@ -713,6 +782,8 @@ fn shell_config(
         "padding",
         "refreshInterval",
         "hideVimModeIndicator",
+        "enabled",
+        "stack_with_default",
     ] {
         if old_status.get(key) != status.get(key) {
             changes.push(change(
@@ -782,7 +853,14 @@ fn prepare(request: DeployRequest, config: &Path, data: &Path) -> Result<(Backup
         None
     };
     if let Some(script) = &existing_shell {
-        if String::from_utf8_lossy(script).contains("CONOUT$") {
+        // Generated scripts used to mention CONOUT$ in an unconditional comment.
+        // Keep recognizing their executable OSC block when upgrading those scripts.
+        if String::from_utf8_lossy(script).lines().any(|line| {
+            let line = line.trim_start_matches('\u{feff}').trim_start();
+            line == "# Statusline Studio OSC title: on"
+                || (!line.starts_with('#')
+                    && (line.contains("CONOUT$") || line.contains("[Console]::Title")))
+        }) {
             return Err("The statusline script still emits OSC titles. Review and apply the complete native-title configuration first.".into());
         }
     }
@@ -794,25 +872,38 @@ fn prepare(request: DeployRequest, config: &Path, data: &Path) -> Result<(Backup
             && request.title_fields.is_none()
         || request.mode == Mode::TitleOnly
             && request.cli == Cli::Agy
-            && request.agy_title_mode != Some(AgyTitleMode::Native)
+            && !matches!(
+                request.agy_title_mode,
+                Some(AgyTitleMode::Native | AgyTitleMode::Paused | AgyTitleMode::Unmanaged)
+            )
         || request.cli == Cli::Agy
-            && request.agy_title_mode == Some(AgyTitleMode::Native)
+            && request.agy_title_mode != Some(AgyTitleMode::Osc)
+            && request.osc_title
+        || request.cli == Cli::Claude
+            && request
+                .claude_title_mode
+                .is_some_and(|mode| mode != ClaudeTitleMode::Osc)
             && request.osc_title
     {
         return Err("Invalid statusline mode for this CLI".into());
     }
     let previous = latest(data)?;
-    let (mut original_title, mut original_agy_title, mut managed_agy_title) =
-        if let Some(id) = &previous {
-            let backup = load_backup(data, id)?;
-            (
-                backup.original_title,
-                backup.original_agy_title,
-                backup.managed_agy_title,
-            )
-        } else {
-            (None, None, None)
-        };
+    let (
+        mut original_title,
+        mut managed_claude_title,
+        mut original_agy_title,
+        mut managed_agy_title,
+    ) = if let Some(id) = &previous {
+        let backup = load_backup(data, id)?;
+        (
+            backup.original_title,
+            backup.managed_claude_title,
+            backup.original_agy_title,
+            backup.managed_agy_title,
+        )
+    } else {
+        (None, None, None, None)
+    };
     let before = read_file(config)?;
     let mut changes = Vec::new();
     let mut after = if request.cli == Cli::Codex {
@@ -824,6 +915,7 @@ fn prepare(request: DeployRequest, config: &Path, data: &Path) -> Result<(Backup
             before.as_deref(),
             &mut changes,
             &mut original_title,
+            &mut managed_claude_title,
         )?
     };
     if request.cli == Cli::Agy {
@@ -920,6 +1012,7 @@ fn prepare(request: DeployRequest, config: &Path, data: &Path) -> Result<(Backup
             previous,
             files,
             original_title,
+            managed_claude_title,
             original_agy_title,
             managed_agy_title,
         },
@@ -1149,6 +1242,9 @@ mod tests {
             script: Some("fixture".into()),
             title_script: None,
             agy_title_mode: None,
+            claude_title_mode: None,
+            terminal_title_from_rename: None,
+            terminal_progress_bar_enabled: None,
             status_fields: vec!["model".into()],
             use_colors: false,
             title_fields: Some(vec!["project".into()]),
@@ -1156,6 +1252,184 @@ mod tests {
             padding: 0,
             refresh_interval: 0,
             hide_vim_indicator: false,
+            agy_enabled: None,
+            agy_stack: None,
+            agy_padding: None,
+        }
+    }
+
+    #[test]
+    fn agy_status_options_preserve_merge_title_only_and_restore_conflicts() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let original = br#"{"statusLine":{"command":"third-party","enabled":false,"stack_with_default":true,"padding":4,"custom":42},"unrelated":true}"#;
+        fs::write(&path, original).unwrap();
+        let unchanged = shell_config(
+            &request(Cli::Agy, Mode::Shell),
+            &path,
+            Some(original),
+            &mut Vec::new(),
+            &mut None,
+            &mut None,
+        )
+        .unwrap();
+        let status = parse_settings(&path, Some(&unchanged)).unwrap();
+        assert_eq!(status["statusLine"]["enabled"], false);
+        assert_eq!(status["statusLine"]["stack_with_default"], true);
+        assert_eq!(status["statusLine"]["padding"], 4);
+        for enabled in [false, true] {
+            for stack in [false, true] {
+                for padding in [0, 6, 255] {
+                    let mut req = request(Cli::Agy, Mode::Shell);
+                    req.agy_enabled = Some(enabled);
+                    req.agy_stack = Some(stack);
+                    req.agy_padding = Some(padding);
+                    let mut changes = Vec::new();
+                    let output = shell_config(
+                        &req,
+                        &path,
+                        Some(original),
+                        &mut changes,
+                        &mut None,
+                        &mut None,
+                    )
+                    .unwrap();
+                    let actual = parse_settings(&path, Some(&output)).unwrap();
+                    assert_eq!(actual["statusLine"]["enabled"], enabled);
+                    assert_eq!(actual["statusLine"]["stack_with_default"], stack);
+                    assert_eq!(actual["statusLine"]["padding"], padding);
+                    assert_eq!(actual["statusLine"]["custom"], 42);
+                    assert_eq!(actual["unrelated"], true);
+                    assert!(changes.iter().any(|item| item.key == "statusLine.padding"
+                        && item.after == Some(padding.to_string())));
+                    req.mode = Mode::TitleOnly;
+                    let title_only = shell_config(
+                        &req,
+                        &path,
+                        Some(original),
+                        &mut Vec::new(),
+                        &mut None,
+                        &mut None,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        parse_settings(&path, Some(&title_only)).unwrap()["statusLine"],
+                        parse_settings(&path, Some(original)).unwrap()["statusLine"]
+                    );
+                }
+            }
+        }
+        let mut req = request(Cli::Agy, Mode::Shell);
+        req.agy_enabled = Some(true);
+        req.agy_stack = Some(false);
+        req.agy_padding = Some(0);
+        let (backup, _) = prepare(req, &path, &root.path().join("backups")).unwrap();
+        let files: Vec<_> = backup.files.iter().collect();
+        commit_files(&files, true, root.path(), || Ok(())).unwrap();
+        assert_eq!(
+            parse_settings(&path, Some(&fs::read(&path).unwrap())).unwrap()["statusLine"]
+                ["padding"],
+            0
+        );
+        check_snapshot(&backup.files, true).unwrap();
+        let deployed = fs::read(&path).unwrap();
+        fs::write(&path, b"external edit").unwrap();
+        assert!(check_snapshot(&backup.files, true).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"external edit");
+        fs::write(&path, deployed).unwrap();
+        commit_files(
+            &files.into_iter().rev().collect::<Vec<_>>(),
+            false,
+            root.path(),
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+
+    #[test]
+    #[ignore = "Executed by contracts.test.ts with actual TypeScript-generated scripts"]
+    fn generated_agy_title_only_contract() {
+        let fixture = std::env::var("STATUSLINE_STUDIO_TITLE_FIXTURE").unwrap();
+        let requests: Vec<Json> = serde_json::from_slice(&fs::read(fixture).unwrap()).unwrap();
+        for legacy in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let config = root.path().join("settings.json");
+            let data = root.path().join("backups");
+            let mut native: DeployRequest = serde_json::from_value(requests[0].clone()).unwrap();
+            if legacy {
+                native.script = native.script.map(|script| {
+                    script
+                        .lines()
+                        .filter(|line| !line.starts_with("# Statusline Studio OSC title:"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                });
+            }
+            let (full, _) = prepare(native, &config, &data).unwrap();
+            commit_files(
+                &full.files.iter().collect::<Vec<_>>(),
+                true,
+                root.path(),
+                || Ok(()),
+            )
+            .unwrap();
+            let statusline = fs::read(config.with_file_name(POWERSHELL_SCRIPT)).unwrap();
+            let old_settings = parse_settings(&config, Some(&fs::read(&config).unwrap())).unwrap();
+            let mut title: DeployRequest = serde_json::from_value(requests[1].clone()).unwrap();
+            title.mode = Mode::TitleOnly;
+            title.script = None;
+            let (planned, changes) = prepare(title, &config, &data).unwrap();
+            assert!(changes
+                .iter()
+                .any(|change| change.path.ends_with(TITLE_SCRIPT)));
+            assert!(check_snapshot(&planned.files, false).is_ok());
+            fs::write(config.with_file_name(POWERSHELL_SCRIPT), "external edit").unwrap();
+            let conflict = check_snapshot(&planned.files, false).unwrap_err();
+            assert!(conflict.contains(POWERSHELL_SCRIPT));
+            fs::write(config.with_file_name(POWERSHELL_SCRIPT), &statusline).unwrap();
+            commit_files(
+                &planned.files.iter().collect::<Vec<_>>(),
+                true,
+                root.path(),
+                || Ok(()),
+            )
+            .unwrap();
+            assert_eq!(
+                fs::read(config.with_file_name(POWERSHELL_SCRIPT)).unwrap(),
+                statusline
+            );
+            assert_eq!(
+                parse_settings(&config, Some(&fs::read(&config).unwrap())).unwrap()["statusLine"],
+                old_settings["statusLine"]
+            );
+            assert!(fs::read_to_string(config.with_file_name(TITLE_SCRIPT))
+                .unwrap()
+                .contains("updated title"));
+            let mut osc: DeployRequest = serde_json::from_value(requests[2].clone()).unwrap();
+            if legacy {
+                osc.script = osc.script.map(|script| {
+                    script
+                        .lines()
+                        .filter(|line| !line.starts_with("# Statusline Studio OSC title:"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                });
+            }
+            let (full, _) = prepare(osc, &config, &data).unwrap();
+            commit_files(
+                &full.files.iter().collect::<Vec<_>>(),
+                true,
+                root.path(),
+                || Ok(()),
+            )
+            .unwrap();
+            let mut title: DeployRequest = serde_json::from_value(requests[1].clone()).unwrap();
+            title.mode = Mode::TitleOnly;
+            assert!(prepare(title, &config, &data)
+                .err()
+                .unwrap()
+                .contains("still emits OSC"));
         }
     }
 
@@ -1332,6 +1606,7 @@ mod tests {
                 Some(br#"{"unrelated":true}"#),
                 &mut Vec::new(),
                 &mut None,
+                &mut None,
             )
             .unwrap();
             let settings = parse_settings(&path, Some(&output)).unwrap();
@@ -1372,7 +1647,7 @@ mod tests {
     }
 
     #[test]
-    fn native_clears_active_provider_and_keeps_other_tables() {
+    fn native_overrides_active_provider_and_keeps_other_tables() {
         let input = br#"# important comment
 [mcp_servers.third_party]
 command = "existing"
@@ -1389,10 +1664,11 @@ status_line_provider = { server = "third_party", tool = "render" }
         assert!(output.contains("# important comment"));
         assert!(output.contains("command = \"existing\""));
         assert!(output.contains("status_line = []"));
-        assert!(!output.contains("status_line_provider"));
+        assert!(output.contains("status_line_provider = \"default\""));
         assert!(changes
             .iter()
-            .any(|item| item.key == "tui.status_line_provider" && item.after.is_none()));
+            .any(|item| item.key == "tui.status_line_provider"
+                && item.after == Some("\"default\"".into())));
     }
 
     #[test]
@@ -1430,9 +1706,17 @@ status_line_provider = { server = "statusline_studio", tool = "render" }
         let input =
             br#"{"unrelated":true,"env":{"OTHER":"x","CLAUDE_CODE_DISABLE_TERMINAL_TITLE":"0"}}"#;
         let mut previous = None;
+        let mut managed = None;
         request.osc_title = true;
-        let enabled =
-            shell_config(&request, path, Some(input), &mut Vec::new(), &mut previous).unwrap();
+        let enabled = shell_config(
+            &request,
+            path,
+            Some(input),
+            &mut Vec::new(),
+            &mut previous,
+            &mut managed,
+        )
+        .unwrap();
         let settings = parse_settings(path, Some(&enabled)).unwrap();
         assert_eq!(settings["env"][CLAUDE_TITLE], "1");
         assert_eq!(settings["env"]["OTHER"], "x");
@@ -1443,12 +1727,142 @@ status_line_provider = { server = "statusline_studio", tool = "render" }
             Some(&enabled),
             &mut Vec::new(),
             &mut previous,
+            &mut managed,
         )
         .unwrap();
         let settings = parse_settings(path, Some(&disabled)).unwrap();
         assert_eq!(settings["env"][CLAUDE_TITLE], "0");
         assert_eq!(settings["unrelated"], true);
         assert!(previous.is_none());
+    }
+
+    #[test]
+    fn claude_title_modes_preserve_original_and_external_edits() {
+        let path = Path::new("fixture/settings.json");
+        let mut req = request(Cli::Claude, Mode::Shell);
+        let input = br#"{"env":{"OTHER":"x","CLAUDE_CODE_DISABLE_TERMINAL_TITLE":"external"},"terminalTitleFromRename":true,"terminalProgressBarEnabled":true}"#;
+        let mut previous = None;
+        let mut managed = None;
+        let mut bytes = input.to_vec();
+        for (mode, expected) in [
+            (ClaudeTitleMode::Native, "0"),
+            (ClaudeTitleMode::Disabled, "1"),
+            (ClaudeTitleMode::Osc, "1"),
+            (ClaudeTitleMode::Native, "0"),
+            (ClaudeTitleMode::Unmanaged, "external"),
+        ] {
+            req.claude_title_mode = Some(mode);
+            bytes = shell_config(
+                &req,
+                path,
+                Some(&bytes),
+                &mut Vec::new(),
+                &mut previous,
+                &mut managed,
+            )
+            .unwrap();
+            let actual = parse_settings(path, Some(&bytes)).unwrap();
+            assert_eq!(actual["env"][CLAUDE_TITLE], expected);
+            assert_eq!(actual["env"]["OTHER"], "x");
+            assert_eq!(actual["terminalTitleFromRename"], true);
+            assert_eq!(actual["terminalProgressBarEnabled"], true);
+        }
+        assert!(previous.is_none());
+        assert!(managed.is_none());
+        req.claude_title_mode = Some(ClaudeTitleMode::Native);
+        let _ = shell_config(
+            &req,
+            path,
+            Some(input),
+            &mut Vec::new(),
+            &mut previous,
+            &mut managed,
+        )
+        .unwrap();
+        req.claude_title_mode = Some(ClaudeTitleMode::Unmanaged);
+        let output = shell_config(
+            &req,
+            path,
+            Some(input),
+            &mut Vec::new(),
+            &mut previous,
+            &mut managed,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_settings(path, Some(&output)).unwrap()["env"][CLAUDE_TITLE],
+            "external"
+        );
+    }
+
+    #[test]
+    fn claude_official_settings_write_false_and_round_trip_through_backup() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        let original = br#"{"terminalTitleFromRename":true,"terminalProgressBarEnabled":true,"statusLine":{"hideVimModeIndicator":true},"unrelated":42}"#;
+        fs::write(&path, original).unwrap();
+        let mut req = request(Cli::Claude, Mode::Shell);
+        req.claude_title_mode = Some(ClaudeTitleMode::Native);
+        req.terminal_title_from_rename = Some(false);
+        req.terminal_progress_bar_enabled = Some(false);
+        let (backup, changes) = prepare(req, &path, &root.path().join("backups")).unwrap();
+        for key in [
+            "terminalTitleFromRename",
+            "terminalProgressBarEnabled",
+            "statusLine.hideVimModeIndicator",
+        ] {
+            assert!(changes
+                .iter()
+                .any(|item| item.key == key && item.after == Some("false".into())));
+        }
+        let files: Vec<_> = backup.files.iter().collect();
+        commit_files(&files, true, root.path(), || Ok(())).unwrap();
+        let actual = parse_settings(&path, Some(&fs::read(&path).unwrap())).unwrap();
+        assert_eq!(actual["terminalTitleFromRename"], false);
+        assert_eq!(actual["terminalProgressBarEnabled"], false);
+        assert_eq!(actual["statusLine"]["hideVimModeIndicator"], false);
+        assert_eq!(actual["unrelated"], 42);
+        commit_files(&files, false, root.path(), || Ok(())).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn agy_paused_title_keeps_command_and_restores_original() {
+        let path = Path::new("fixture/settings.json");
+        let input = br#"{"title":{"command":"third-party","enabled":true,"custom":42},"statusLine":{"command":"unchanged"}}"#;
+        let mut req = request(Cli::Agy, Mode::TitleOnly);
+        req.agy_title_mode = Some(AgyTitleMode::Paused);
+        let mut original = None;
+        let mut managed = None;
+        let paused = agy_title_config(
+            &req,
+            path,
+            input,
+            &mut Vec::new(),
+            &mut original,
+            &mut managed,
+        )
+        .unwrap();
+        let actual = parse_settings(path, Some(&paused)).unwrap();
+        assert_eq!(
+            actual["title"],
+            json!({"command":"third-party","enabled":false,"custom":42})
+        );
+        assert_eq!(actual["statusLine"]["command"], "unchanged");
+        req.agy_title_mode = Some(AgyTitleMode::Unmanaged);
+        let restored = agy_title_config(
+            &req,
+            path,
+            &paused,
+            &mut Vec::new(),
+            &mut original,
+            &mut managed,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_settings(path, Some(&restored)).unwrap(),
+            parse_settings(path, Some(input)).unwrap()
+        );
     }
 
     #[test]

@@ -13,6 +13,9 @@ Technical documentation for building and extending this app. These docs describe
 
 ## Core Systems
 
+- [Statusline 扩展契约](./statusline-extensions.md)
+- [Statusline / Title 官方能力覆盖](./statusline-official-coverage.md)
+
 | Document                                      | Description                                     |
 | --------------------------------------------- | ----------------------------------------------- |
 | [Command System](./command-system.md)         | Unified action dispatch, command registration   |

@@ -1,33 +1,36 @@
 import type { Draft } from './model'
-import { barStyles } from './presentation'
+import { resolveBar } from './presentation'
 import { pythonGitProbe } from './git-script'
 import { pythonCapture } from './capture-script'
-
-function pyEscape(hex: string) {
-  const n = parseInt(hex, 16)
-  return n > 0xffff
-    ? `\\U${hex.toUpperCase().padStart(8, '0')}`
-    : `\\u${hex.toUpperCase().padStart(4, '0')}`
-}
+import { pythonDailyCost } from './daily-cost'
+import { pythonOfficialFields } from './shell-fields'
+import { officialFields } from './official-fields'
 
 export function generateCodexScript(state: Draft) {
   const active = state.modules.filter(m => m.row === 1)
   const sepRepr = JSON.stringify(state.sepChar)
 
-  const modEntries = active
-    .map(m => {
-      const iconExpr = !m.showIcon
-        ? '""'
+  const modEntries = JSON.stringify(
+    active.map(m => ({
+      id: m.id,
+      icon: !m.showIcon
+        ? ''
         : m.hex === 'DYNAMIC_RING'
-          ? '"DYNAMIC_RING"'
-          : `"${pyEscape(m.hex)}"`
-      return `    {"id": "${m.id}", "icon": ${iconExpr}, "color": "${m.color}"},`
-    })
-    .join('\n')
+          ? m.hex
+          : String.fromCodePoint(parseInt(m.hex, 16)),
+      color: m.color,
+      weight: m.weight ?? 'normal',
+      italic: m.italic ?? false,
+      underline: m.underline ?? false,
+      href: m.href ?? '',
+      title: m.linkTitle ?? '',
+    }))
+  )
 
-  const bgLine = state.useBg
-    ? `    row_props["background"] = "${state.bgColor}"\n`
-    : ''
+  const bgLine =
+    state.useBg && state.bgColor
+      ? `    row_props["background"] = "${state.bgColor}"\n`
+      : ''
 
   const needsGit =
     state.asyncGit &&
@@ -88,9 +91,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-MODULES = [
-${modEntries}
-]
+MODULES = json.loads(${JSON.stringify(modEntries)})
 
 SEP_CHAR = ${sepRepr}
 SEP_COLOR = "${state.sepColor}"
@@ -99,7 +100,7 @@ URI = "ui://codex/statusline"
 DAILY_COST_PATH = Path(__file__).with_name("daily_cost_cache.json")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PRESENTATION = json.loads(${JSON.stringify(JSON.stringify(state.presentation))})
-BAR = json.loads(${JSON.stringify(JSON.stringify(barStyles[state.presentation.barStyle]))})
+BAR = json.loads(${JSON.stringify(JSON.stringify(resolveBar(state.presentation.barStyle, state.customStyles.bar)))})
 ${pythonCapture}
 
 
@@ -107,10 +108,14 @@ ${needsGit ? pythonGitProbe : ''}
 ${gitWorkerCode}
 
 def _gauge(value):
-    if value is None or PRESENTATION["barStyle"] == "none":
+    if value is None:
         return ""
-    count = int(max(0, min(100, value)) * 8 / 100 + 0.5)
-    return BAR[0] * count + BAR[1] * (8 - count) + " "
+    percentage = f"{round(float(value))}%"
+    if PRESENTATION["barStyle"] == "none":
+        return percentage
+    count = int(max(0, min(100, float(value))) * BAR["length"] / 100 + 0.5)
+    text = BAR["prefix"] + BAR["full"] * count + BAR["empty"] * (BAR["length"] - count) + BAR["suffix"]
+    return text + (" " + percentage if BAR["showPercentage"] else "")
 
 
 def _metric_color(base, kind, value, model_id):
@@ -125,7 +130,7 @@ def _fmt_k(val: float) -> str:
     if val >= 100000:
         return f"{round(val / 1000)}k"
     if val > 0:
-        return f"{round(val / 1000, 1)}k"
+        return f"{round(val / 1000, 1):g}k"
     return "0k"
 
 
@@ -142,26 +147,8 @@ def _fmt_eta(seconds) -> str:
     return f"{rem_m}m"
 
 
-def _update_daily_cost(thread_id: str, sess_cost: float) -> float:
-    today = datetime.now().strftime("%Y-%m-%d")
-    data = {"date": today, "threads": {}}
-    try:
-        if DAILY_COST_PATH.exists():
-            loaded = json.loads(DAILY_COST_PATH.read_text(encoding="utf-8"))
-            if loaded.get("date") == today and isinstance(loaded.get("threads"), dict):
-                data = loaded
-    except Exception:
-        pass
-    tid = thread_id or "default"
-    prev = float(data["threads"].get(tid, 0.0))
-    data["threads"][tid] = max(prev, sess_cost)
-    total = sum(float(v) for v in data["threads"].values())
-    try:
-        DAILY_COST_PATH.parent.mkdir(parents=True, exist_ok=True)
-        DAILY_COST_PATH.write_text(json.dumps(data), encoding="utf-8")
-    except Exception:
-        pass
-    return total
+${pythonDailyCost}
+${pythonOfficialFields}
 
 
 def _ring_glyph(pct: float) -> str:
@@ -205,7 +192,7 @@ def render_statusline(state: dict) -> dict:
     ctx_used = context.get("used_percentage")
     cur_tok = context.get("used_tokens")
     context_label = " · ".join(part for part in (
-        f"{_gauge(ctx_used)}{round(ctx_used)}%" if ctx_used is not None else "",
+        _gauge(ctx_used) if ctx_used is not None else "",
         _fmt_k(cur_tok) if cur_tok is not None else "",
     ) if part)
     in_tok = total.get("total_input_tokens")
@@ -226,7 +213,7 @@ def render_statusline(state: dict) -> dict:
 
     # Cost
     sess_cost = (usage.get("cost") or {}).get("total_cost_usd")
-    today_cost = _update_daily_cost(thread.get("id", ""), sess_cost) if sess_cost is not None and "--test" not in sys.argv and "--diagnostic" not in sys.argv else None
+    today_cost = _update_daily_cost(thread.get("id", ""), sess_cost) if "--test" not in sys.argv and "--diagnostic" not in sys.argv else None
 
     # Workspace & Git
     cwd = (thread.get("workspace") or {}).get("cwd") or ""
@@ -242,8 +229,8 @@ def render_statusline(state: dict) -> dict:
         "runState": run_st,
         "model": model_label,
         "context": context_label,
-        "limit5h": f"5h {_gauge(lim_5h)}{round(float(lim_5h))}%" + (f" ({eta_5h})" if eta_5h else "") if lim_5h is not None else "",
-        "limitWeekly": f"7d {_gauge(lim_wk)}{round(float(lim_wk))}%" + (f" ({eta_wk})" if eta_wk else "") if lim_wk is not None else "",
+        "limit5h": f"5h {_gauge(lim_5h)}" + (f" ({eta_5h})" if eta_5h else "") if lim_5h is not None else "",
+        "limitWeekly": f"7d {_gauge(lim_wk)}" + (f" ({eta_wk})" if eta_wk else "") if lim_wk is not None else "",
         "tokens": " / ".join(f"{_fmt_k(value)} {label}" for label, value in [("in", in_tok), ("out", out_tok)] if value is not None),
         "sessCost": f"\${sess_cost:.2f}" if sess_cost is not None else "",
         "todayCost": f"\${today_cost:.2f} today" if today_cost is not None else "",
@@ -257,6 +244,9 @@ def render_statusline(state: dict) -> dict:
         "cacheTokens": " / ".join(f"{label} {_fmt_k(total[key])}" for key, label in [("cache_read_input_tokens", "read"), ("cache_write_input_tokens", "write"), ("other_input_tokens", "other")] if total.get(key) is not None),
     }
 
+    for field_id, field_path in ${JSON.stringify(officialFields.codex.filter(field => active.some(module => module.id === field.id)).map(field => [field.id, field.path.split('.')]))}:
+        values[field_id] = ', '.join(_official_value(state, field_path))
+
     children = []
     plain_parts = []
     for mod in MODULES:
@@ -264,7 +254,7 @@ def render_statusline(state: dict) -> dict:
         if not val:
             continue
         if children and SEP_CHAR:
-            children.append({"type": "text", "props": {"color": SEP_COLOR}, "children": [SEP_CHAR]})
+            children.append({"type": "text", "props": {"color": SEP_COLOR or None}, "children": [SEP_CHAR]})
             plain_parts.append(SEP_CHAR)
         icon = mod["icon"]
         if icon == "DYNAMIC_RING":
@@ -275,12 +265,39 @@ def render_statusline(state: dict) -> dict:
         if mod["id"] in metrics:
             kind, value = metrics[mod["id"]]
             color = _metric_color(color, kind, value, model.get("id", ""))
-        children.append({"type": "text", "props": {"color": color}, "children": [label]})
+        node = {"type": "text", "props": {"color": color or None, "weight": mod["weight"], "italic": mod["italic"], "underline": mod["underline"]}, "children": [label]}
+        if mod["href"]:
+            props = {"href": mod["href"]}
+            if mod["title"]:
+                props["title"] = mod["title"]
+            node = {"type": "link", "props": props, "children": [node]}
+        children.append(node)
         plain_parts.append(label)
 
-    row_props = {"gap": ROW_GAP, "wrap": "wrap"}
-${bgLine}    ui_tree = {"type": "row", "props": row_props, "children": children}
+    row_props = {"gap": ROW_GAP, "wrap": "${state.wrap}"}
+${bgLine}    ui_tree = {"type": "row", "props": row_props, "children": children} if children else None
+    _validate_ui(ui_tree)
     return {"ui": ui_tree, "text": " ".join(plain_parts)}
+
+
+def _validate_ui(tree):
+    nodes = 0
+    text_bytes = 0
+    def visit(node, depth):
+        nonlocal nodes, text_bytes
+        if node is None:
+            return
+        nodes += 1
+        if depth > 16 or nodes > 256:
+            raise ValueError("Statusline UI exceeds node or depth limit")
+        if isinstance(node, str):
+            text_bytes += len(node.encode("utf-8"))
+        else:
+            for child in node["children"]:
+                visit(child, depth + 1)
+    visit(tree, 0)
+    if text_bytes > 16384 or len(json.dumps(tree, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 65536:
+        raise ValueError("Statusline UI exceeds text or JSON limit")
 
 
 def _send(msg: dict):
@@ -394,7 +411,7 @@ def main():
                     "contents": [{
                         "uri": URI,
                         "mimeType": "application/json",
-                        "text": json.dumps(rendered["ui"], ensure_ascii=False),
+                        "text": json.dumps(rendered["ui"], ensure_ascii=False, separators=(",", ":")),
                     }]
                 },
             })

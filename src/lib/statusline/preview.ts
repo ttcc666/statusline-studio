@@ -2,16 +2,25 @@ import type { Cli } from '@/lib/tauri-bindings'
 import { cliNames, type Draft } from './model'
 import { shellSeparator } from './powershell'
 import { terminalCellWidth } from './terminal-width'
+import type { TextStyle } from './capabilities'
+import { layoutBudget, frameRows } from './layout'
+import { officialFields } from './official-fields'
+import { codexTitle } from './title-fields'
+import { modelTitle } from './shell-title'
 import {
-  gauge,
+  gaugeMetric,
   metricColor,
   modulePriority,
   thresholdsFor,
 } from './presentation'
 
-export interface Token {
+export interface Token extends TextStyle {
   text: string
   color?: string
+  background?: string
+  gap?: number
+  children?: Token[]
+  wrap?: 'wrap' | 'nowrap'
 }
 
 export function iconGlyph(hex: string, context = 42) {
@@ -32,6 +41,10 @@ export function iconGlyph(hex: string, context = 42) {
 
 export function preview(cli: Cli, draft: Draft) {
   const sim = draft.sim
+  const knownWidth =
+    sim.columns > (cli === 'agy' && draft.border.style === 'none' ? 20 : 0)
+      ? Math.max(0, sim.columns - (cli === 'agy' ? 2 : 4 + 2 * draft.padding))
+      : -1
   const busy = sim.state !== 'READY'
   const model = sim.model.trim()
   const folder = sim.folder.trim()
@@ -51,18 +64,18 @@ export function preview(cli: Cli, draft: Draft) {
       : draft.quotaPool
   const quotaPools =
     quotaPool === 'all' ? ['gemini', '3p', 'gemini-argon-wtu'] : [quotaPool]
-  const ring = `${gauge(sim.context, draft.presentation.barStyle)}${sim.context}% · ${sim.tokens}k`
+  const ring = `${gaugeMetric(sim.context, barStyle, draft.customStyles.bar)} · ${sim.tokens}k`
   const codex = {
     model: `${model} · ${sim.effort}`,
     runState: sim.state,
-    limit5h: `5h ${gauge(sim.fiveHour, barStyle)}${sim.fiveHour}% (1h42m)`,
-    limitWeekly: `7d ${gauge(sim.weekly, barStyle)}${sim.weekly}%`,
+    limit5h: `5h ${gaugeMetric(sim.fiveHour, barStyle, draft.customStyles.bar)} (1h42m)`,
+    limitWeekly: `7d ${gaugeMetric(sim.weekly, barStyle, draft.customStyles.bar)}`,
     cacheTokens: 'read 48k / write 8k / other 8k',
     tokens: '64k in / 8.2k out',
     taskProgress: '3/5',
     gitDiff: sim.lines,
     prNumber: '#42',
-    permissions: 'on-request',
+    permissions: 'workspace',
     threadName: 'refactor-mcp',
     codexVer: 'v0.172.0',
   }
@@ -95,9 +108,9 @@ export function preview(cli: Cli, draft: Draft) {
               ...(pool === 'gemini-argon-wtu'
                 ? []
                 : [
-                    `${pool}-5h ${gauge(sim.fiveHour, barStyle)}${sim.fiveHour}%`,
+                    `${pool}-5h ${gaugeMetric(sim.fiveHour, barStyle, draft.customStyles.bar)}`,
                   ]),
-              `${pool}-weekly ${gauge(sim.weekly, barStyle)}${sim.weekly}%`,
+              `${pool}-weekly ${gaugeMetric(sim.weekly, barStyle, draft.customStyles.bar)}`,
             ])
             .join(' / '),
           gitDiff: `${sim.lines} * ?1`,
@@ -142,6 +155,30 @@ export function preview(cli: Cli, draft: Draft) {
             cacheHit: `${sim.cache}% cached`,
             ...(!draft.asyncGit && { gitBranch: '', gitDiff: '' }),
           }
+  Object.assign(
+    values,
+    Object.fromEntries(
+      officialFields[cli].map(field => [
+        field.id,
+        sim.scenario === 'missing' ? '' : field.example,
+      ])
+    )
+  )
+  if (sim.scenario !== 'missing') {
+    Object.assign(values, {
+      'data:model.display_name': model,
+      'data:thread.model.display_name': model,
+      'data:model.id': sim.modelId,
+      'data:thread.model.id': sim.modelId,
+      'data:model.effort': sim.effort.toLowerCase(),
+      'data:effort.level': sim.effort.toLowerCase(),
+      'data:thread.model.reasoning_level': sim.effort.toLowerCase(),
+      'data:context_window.used_percentage': String(sim.context),
+      'data:thread.usage.context.used_percentage': String(sim.context),
+      'data:context_window.remaining_percentage': String(100 - sim.context),
+      'data:thread.usage.context.used_tokens': String(sim.tokens * 1000),
+    })
+  }
   if (sim.scenario === 'missing') {
     for (const id of [
       'context',
@@ -175,72 +212,108 @@ export function preview(cli: Cli, draft: Draft) {
           values[id].replace(/ \([^)]*\)/g, '') + ' (refresh pending)'
     values.cacheState = 'warm 5m expired'
   }
+  const nativeValues: Record<string, string> = {
+    'model-with-reasoning': codex.model,
+    model,
+    reasoning: sim.effort,
+    'context-remaining': common.contextRem,
+    'context-used': `${sim.context}% used`,
+    'five-hour-limit': codex.limit5h,
+    'weekly-limit': codex.limitWeekly,
+    'current-dir': folder,
+    'project-name': folder,
+    'git-branch': branch,
+    hostname: 'workstation',
+    'context-window-size': '256k context',
+    'used-tokens': `${sim.tokens}k tokens`,
+    'total-input-tokens': '64k in',
+    'total-output-tokens': '8.2k out',
+    'thread-credits': '4 credits',
+    'estimated-thread-cost': sim.cost,
+    'fast-mode': 'Fast',
+    provider: 'OpenAI',
+    profile: 'default',
+    'pull-request-number': codex.prNumber,
+    'branch-changes': sim.lines,
+    'run-state': sim.state,
+    'approval-mode': 'on-request',
+    permissions: 'workspace',
+    'task-progress': '3/5',
+    'thread-name': codex.threadName,
+    'thread-title': 'Refactor statusline',
+    'thread-id': '0198a26c…',
+    'raw-output': 'raw',
+    daybreak: 'Daybreak',
+    'workspace-headline': 'Workspace',
+    'codex-version': codex.codexVer,
+  }
+  if (sim.scenario === 'missing') {
+    for (const id of [
+      'thread-name',
+      'context-remaining',
+      'context-used',
+      'five-hour-limit',
+      'weekly-limit',
+      'used-tokens',
+      'total-input-tokens',
+      'total-output-tokens',
+      'thread-credits',
+      'estimated-thread-cost',
+      'fast-mode',
+      'daybreak',
+      'reasoning',
+      'workspace-headline',
+      'task-progress',
+      'pull-request-number',
+    ])
+      nativeValues[id] = ''
+    nativeValues['thread-title'] = nativeValues['thread-id'] as string
+    nativeValues['model-with-reasoning'] = model
+  }
   const titleValues: Record<string, string> =
     cli === 'codex'
       ? {
-          spinner: busy ? '⠋' : '•',
-          'run-state': sim.state,
+          ...nativeValues,
+          activity: busy ? '⠋' : '',
           'app-name': 'codex',
-          project: folder,
-          'git-branch': branch,
-          model,
-          thread: codex.threadName,
-          'task-progress': codex.taskProgress,
         }
       : {
           ...values,
-          spinner: busy ? '⠋' : '',
+          spinner: busy ? '*' : '',
           appName: cli,
-          model: cli === 'agy' ? `${model} · ${sim.effort}` : model,
+          model: cli === 'agy' ? modelTitle(model, sim.effort) : model,
         }
-  const title = draft.titleItems
-    .filter(item => item.enabled)
-    .map(item => titleValues[item.id])
-    .filter(Boolean)
-    .join(' · ')
+  const title =
+    cli === 'codex'
+      ? codexTitle(draft.titleItems, titleValues)
+      : draft.titleItems
+          .filter(item => item.enabled)
+          .map(item => titleValues[item.id])
+          .filter(Boolean)
+          .join(' · ')
   const titleIsCustom =
     cli === 'codex'
       ? draft.exportTitle
       : cli === 'agy'
-        ? draft.agyTitleMode !== 'unmanaged'
-        : draft.oscTitleSync
+        ? ['native', 'osc'].includes(draft.agyTitleMode)
+        : draft.claudeTitleMode === 'osc'
   let rows: Token[][]
+  const count = new Set(
+    draft.modules
+      .filter(module => module.row > 0 && values[module.id])
+      .map(module => module.row)
+  ).size
+  const budget = layoutBudget(
+    draft,
+    knownWidth,
+    cli === 'claude' && draft.autoHeight && sim.terminalLines > 0
+      ? Math.max(0, sim.terminalLines - draft.reserveRows)
+      : -1,
+    count
+  )
+  const max = budget.inner
+  const truncate = cli !== 'codex' && max >= 0
   if (cli === 'codex' && draft.mode === 'native') {
-    const nativeValues: Record<string, string> = {
-      'model-with-reasoning': codex.model,
-      model,
-      reasoning: sim.effort,
-      'context-remaining': common.contextRem,
-      'context-used': `${sim.context}% used`,
-      'five-hour-limit': codex.limit5h,
-      'weekly-limit': codex.limitWeekly,
-      'current-dir': folder,
-      'project-name': folder,
-      'git-branch': branch,
-      hostname: 'workstation',
-      'context-window-size': '256k context',
-      'used-tokens': `${sim.tokens}k tokens`,
-      'total-input-tokens': '64k in',
-      'total-output-tokens': '8.2k out',
-      'thread-credits': '4 credits',
-      'estimated-thread-cost': sim.cost,
-      'fast-mode': 'Fast',
-      provider: 'OpenAI',
-      profile: 'default',
-      'pull-request-number': codex.prNumber,
-      'branch-changes': sim.lines,
-      'run-state': sim.state,
-      'approval-mode': 'on-request',
-      permissions: 'workspace',
-      'task-progress': '3/5',
-      'thread-name': codex.threadName,
-      'thread-title': 'Refactor statusline',
-      'thread-id': '0198a26c…',
-      'raw-output': 'raw',
-      daybreak: 'Daybreak',
-      'workspace-headline': 'Workspace',
-      'codex-version': codex.codexVer,
-    }
     const tokens = draft.native.flatMap<Token>((id, index) => {
       const text = nativeValues[id]
       return text
@@ -260,12 +333,12 @@ export function preview(cli: Cli, draft: Draft) {
       ),
     ]
   } else {
-    const separator =
-      cli === 'codex'
-        ? ' '.repeat(draft.gap) + draft.sepChar + ' '.repeat(draft.gap)
-        : shellSeparator(draft)
+    const separator = cli === 'codex' ? draft.sepChar : shellSeparator(draft)
     const modelIds = ['modelName', 'effort', 'modelSlug']
-    rows = [1, 2].map(row => {
+    rows = Array.from(
+      { length: cli === 'codex' ? 1 : draft.rowCount },
+      (_, index) => index + 1
+    ).map(row => {
       let active = draft.modules.filter(
         module => module.row === row && values[module.id]
       )
@@ -292,12 +365,7 @@ export function preview(cli: Cli, draft: Draft) {
           ? 3
           : modulePriority(module)
       }
-      if (
-        cli !== 'codex' &&
-        draft.autoTruncate &&
-        draft.presentation.adaptiveLayout &&
-        sim.columns > 20
-      ) {
+      if (truncate && draft.presentation.adaptiveLayout && max > 0) {
         const width = () =>
           [
             ...active
@@ -309,7 +377,6 @@ export function preview(cli: Cli, draft: Draft) {
               )
               .join(separator),
           ].reduce((sum, char) => sum + terminalCellWidth(char), 0)
-        const max = sim.columns - (cli === 'agy' ? 2 : 4)
         if (width() > max) {
           for (const module of active.filter(module =>
             ['folder', 'projectDir'].includes(module.id)
@@ -360,8 +427,18 @@ export function preview(cli: Cli, draft: Draft) {
                     module.color
                   )
                 : module.color,
+          weight: module.weight,
+          italic: module.italic,
+          underline: module.underline,
+          href: cli !== 'agy' ? module.href : undefined,
+          linkTitle: cli === 'codex' ? module.linkTitle : undefined,
+          background:
+            (cli === 'codex' || draft.useColors) && draft.useBg
+              ? draft.bgColor
+              : undefined,
+          gap: cli === 'codex' && index > 0 ? draft.gap : undefined,
         }
-        if (index === 0) return [token]
+        if (index === 0 || (cli === 'codex' && !draft.sepChar)) return [token]
         const prior = active[index - 1]
         const sub =
           cli === 'agy' &&
@@ -372,6 +449,11 @@ export function preview(cli: Cli, draft: Draft) {
         return [
           {
             text: sub ? `${pad}·${pad}` : separator,
+            gap: cli === 'codex' ? draft.gap : undefined,
+            background:
+              (cli === 'codex' || draft.useColors) && draft.useBg
+                ? draft.bgColor
+                : undefined,
             color:
               cli !== 'codex' && !draft.useColors ? undefined : draft.sepColor,
           },
@@ -380,9 +462,9 @@ export function preview(cli: Cli, draft: Draft) {
       })
     })
   }
-  const max = draft.sim.columns - (cli === 'agy' ? 2 : 4)
-  if (cli !== 'codex' && draft.autoTruncate && draft.sim.columns > 20) {
+  if (truncate) {
     rows = rows.map(row => {
+      if (max <= 0) return []
       const width = row.reduce(
         (total, token) =>
           total +
@@ -399,8 +481,7 @@ export function preview(cli: Cli, draft: Draft) {
         let text = ''
         for (const character of token.text) {
           cells += terminalCellWidth(character)
-          if (cells >= max)
-            return [...clipped, { text: text + '…', color: token.color }]
+          if (cells >= max) return [...clipped, { ...token, text: text + '…' }]
           text += character
         }
         clipped.push({ ...token, text })
@@ -409,7 +490,10 @@ export function preview(cli: Cli, draft: Draft) {
     })
   }
   return {
-    title: titleIsCustom && title ? title : cliNames[cli],
-    rows: rows.filter(row => row.length > 0),
+    title: titleIsCustom ? title : cliNames[cli],
+    rows:
+      cli === 'codex'
+        ? rows.filter(row => row.length > 0)
+        : frameRows(rows, draft, knownWidth, budget),
   }
 }

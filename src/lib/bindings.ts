@@ -199,9 +199,9 @@ async diagnoseStatusline(cli: Cli) : Promise<Result<DiagnosticCheck[], string>> 
     else return { status: "error", error: e  as any };
 }
 },
-async runStatuslineDiagnostic(cli: Cli, script: string, payload: string, columns: number) : Promise<Result<DiagnosticOutput, string>> {
+async runStatuslineDiagnostic(cli: Cli, script: string, payload: string, columns: number, lines: number) : Promise<Result<DiagnosticOutput, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("run_statusline_diagnostic", { cli, script, payload, columns }) };
+    return { status: "ok", data: await TAURI_INVOKE("run_statusline_diagnostic", { cli, script, payload, columns, lines }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -227,7 +227,7 @@ async captureStatusline(cli: Cli, action: CaptureAction) : Promise<Result<Captur
 
 /** user-defined types **/
 
-export type AgyTitleMode = "native" | "osc" | "unmanaged"
+export type AgyTitleMode = "native" | "osc" | "paused" | "unmanaged"
 /**
  * Application preferences that persist to disk.
  * Only contains settings that should be saved between sessions.
@@ -246,9 +246,10 @@ language: string | null }
 export type CaptureAction = "start" | "poll" | "cancel"
 export type CaptureStatus = { state: string; source: string; sample: string | null; detail: string | null }
 export type Change = { path: string; key: string; before: string | null; after: string | null }
+export type ClaudeTitleMode = "native" | "osc" | "disabled" | "unmanaged"
 export type Cli = "agy" | "claude" | "codex"
 export type CliStatus = { configPath: string; mode: Mode | null; provider: string | null; configError: string | null; draft: string | null; backupPath: string | null }
-export type DeployRequest = { cli: Cli; mode: Mode; script: string | null; titleScript: string | null; agyTitleMode: AgyTitleMode | null; statusFields: string[]; useColors: boolean; titleFields: string[] | null; oscTitle: boolean; padding: number; refreshInterval: number; hideVimIndicator: boolean }
+export type DeployRequest = { cli: Cli; mode: Mode; script: string | null; titleScript: string | null; agyTitleMode: AgyTitleMode | null; claudeTitleMode: ClaudeTitleMode | null; terminalTitleFromRename: boolean | null; terminalProgressBarEnabled: boolean | null; statusFields: string[]; useColors: boolean; titleFields: string[] | null; oscTitle: boolean; padding: number; refreshInterval: number; hideVimIndicator: boolean; agyEnabled: boolean | null; agyStack: boolean | null; agyPadding: number | null }
 export type DeploymentPlan = { id: number; changes: Change[] }
 export type DiagnosticCheck = { name: string; status: string; detail: string }
 export type DiagnosticOutput = { stdout: string; stderr: string; success: boolean }

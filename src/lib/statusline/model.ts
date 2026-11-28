@@ -12,6 +12,21 @@ import { generateAgyTitleScript } from './agy-title-script'
 import { generateClaudeScript } from './claude-script'
 import { generateCodexScript } from './codex-script'
 import { extraModules } from './extra-modules'
+import { officialModules, officialTitles } from './official-fields'
+import { canonicalTitleId } from './title-fields'
+import {
+  defaultCustomStyles,
+  validCustomStyles,
+  type CustomStyles,
+} from './custom-styles'
+import {
+  borderCharacters,
+  defaultBorder,
+  validColor,
+  validTextStyle,
+  type Border,
+  type TextStyle,
+} from './capabilities'
 import {
   defaultPresentation,
   validThresholds,
@@ -19,7 +34,7 @@ import {
   type Presentation,
 } from './presentation'
 
-export interface StatusModule {
+export interface StatusModule extends TextStyle {
   id: string
   name: string
   cat: string
@@ -37,12 +52,27 @@ export interface TitleItem {
   name: string
   desc: string
   enabled: boolean
+  category?: string
 }
 
 export interface Draft {
+  customStyles: CustomStyles
+  rowCount: number
+  border: Border
+  agyStatus: {
+    enabled: boolean | null
+    stack: boolean | null
+    padding: number | null
+  }
+  wrap: 'wrap' | 'nowrap'
+  autoHeight: boolean
+  reserveRows: number
   presentation: Presentation
   quotaPool: 'auto' | 'all' | 'gemini' | '3p' | 'gemini-argon-wtu'
-  agyTitleMode: 'native' | 'osc' | 'unmanaged'
+  agyTitleMode: 'native' | 'osc' | 'paused' | 'unmanaged'
+  claudeTitleMode: 'native' | 'osc' | 'disabled' | 'unmanaged'
+  terminalTitleFromRename: boolean | null
+  terminalProgressBarEnabled: boolean | null
   agyCustomTitle: string
   modules: StatusModule[]
   native: string[]
@@ -75,6 +105,7 @@ export interface Draft {
     effort: string
     context: number
     columns: number
+    terminalLines: number
     cache: number
     tokens: number
     speed: number
@@ -133,18 +164,23 @@ export const nativeFields = [
 ]
 
 const modulesByCli = {
-  agy: [...agyModules, ...extraModules.agy],
-  claude: [...claudeModules, ...extraModules.claude],
-  codex: [...codexModules, ...extraModules.codex],
+  agy: [...agyModules, ...extraModules.agy, ...officialModules('agy')],
+  claude: [
+    ...claudeModules,
+    ...extraModules.claude,
+    ...officialModules('claude'),
+  ],
+  codex: [...codexModules, ...extraModules.codex, ...officialModules('codex')],
 }
 const titlesByCli = {
-  agy: agyTitles,
+  agy: [...agyTitles, ...officialTitles('agy')],
   claude: [
     ...claudeTitles,
+    ...officialTitles('claude'),
     {
       id: 'sessionName',
       name: '会话名称',
-      desc: '手动或自动会话名称',
+      desc: '已有名称或 /rename；启用自定义标题会停止自动命名',
       enabled: false,
     },
   ],
@@ -158,9 +194,19 @@ const simulationModels = {
 
 export function defaultDraft(cli: Cli): Draft {
   return {
+    customStyles: defaultCustomStyles(),
+    rowCount: 2,
+    border: { ...defaultBorder },
+    agyStatus: { enabled: null, stack: null, padding: null },
+    wrap: 'wrap',
+    autoHeight: false,
+    reserveRows: 8,
     presentation: { ...defaultPresentation, modelThresholds: [] },
     quotaPool: 'auto',
     agyTitleMode: 'native',
+    claudeTitleMode: 'osc',
+    terminalTitleFromRename: null,
+    terminalProgressBarEnabled: null,
     agyCustomTitle: '',
     modules: modulesByCli[cli],
     native: nativeDefaults,
@@ -197,6 +243,7 @@ export function defaultDraft(cli: Cli): Draft {
       effort: 'High',
       context: 42,
       columns: 120,
+      terminalLines: 40,
       cache: 78,
       tokens: 56,
       speed: 87,
@@ -230,12 +277,18 @@ export function readDraft(cli: Cli, text: string | null): Draft {
         hex: input.hex,
         showIcon: input.showIcon,
         priority: input.priority,
+        weight: input.weight,
+        italic: input.italic,
+        underline: input.underline,
+        href: input.href,
+        linkTitle: input.linkTitle,
       }
     }),
     titleItems: saved.titleItems.map(input => {
-      const title = titles.get(input.id)
+      const id = cli === 'codex' ? canonicalTitleId(input.id) : input.id
+      const title = titles.get(id)
       if (!title) throw new Error(`Unknown title field: ${input.id}`)
-      titles.delete(input.id)
+      titles.delete(id)
       return { ...title, enabled: input.enabled }
     }),
     native: saved.native.filter(id => nativeFields.includes(id)),
@@ -247,6 +300,8 @@ export function readDraft(cli: Cli, text: string | null): Draft {
     },
     agyTitleMode:
       saved.agyTitleMode ?? (saved.oscTitleSync ? 'osc' : 'unmanaged'),
+    claudeTitleMode:
+      saved.claudeTitleMode ?? (saved.oscTitleSync ? 'osc' : 'unmanaged'),
   }
   const colors = [
     draft.sepColor,
@@ -254,15 +309,56 @@ export function readDraft(cli: Cli, text: string | null): Draft {
     ...draft.modules.map(module => module.color),
   ]
   if (
+    !Number.isSafeInteger(draft.rowCount) ||
+    draft.rowCount < 1 ||
+    draft.rowCount > 128 ||
+    !['wrap', 'nowrap'].includes(draft.wrap) ||
+    typeof draft.autoHeight !== 'boolean' ||
+    !Number.isSafeInteger(draft.reserveRows) ||
+    draft.reserveRows < 0 ||
+    draft.reserveRows > 512 ||
+    !Number.isSafeInteger(draft.sim.terminalLines) ||
+    draft.sim.terminalLines < 0 ||
+    draft.sim.terminalLines > 512 ||
+    !Number.isSafeInteger(draft.sim.columns) ||
+    draft.sim.columns < 0 ||
+    draft.sim.columns > 512 ||
+    !draft.agyStatus ||
+    !draft.border ||
+    ![null, true, false].includes(draft.agyStatus.enabled) ||
+    ![null, true, false].includes(draft.agyStatus.stack) ||
+    (draft.agyStatus.padding !== null &&
+      (!Number.isSafeInteger(draft.agyStatus.padding) ||
+        draft.agyStatus.padding < 0 ||
+        draft.agyStatus.padding > 255)) ||
+    !validCustomStyles(draft.customStyles) ||
+    !(
+      draft.border.style === 'custom' ||
+      Object.hasOwn(borderCharacters, draft.border.style)
+    ) ||
+    !['block', 'row'].includes(draft.border.scope) ||
+    !['content', 'terminal'].includes(draft.border.width) ||
+    !validColor(draft.border.color) ||
+    ![draft.border.paddingX, draft.border.paddingY].every(
+      value => Number.isSafeInteger(value) && value >= 0 && value <= 30
+    ) ||
     !validThresholds(draft.presentation) ||
     !['normal', 'missing', 'cold', 'expired'].includes(draft.sim.scenario) ||
-    !(draft.presentation.barStyle in barStyles) ||
+    !(
+      draft.presentation.barStyle === 'custom' ||
+      Object.hasOwn(barStyles, draft.presentation.barStyle)
+    ) ||
     typeof draft.presentation.healthColors !== 'boolean' ||
     typeof draft.presentation.adaptiveLayout !== 'boolean' ||
     !['auto', 'all', 'gemini', '3p', 'gemini-argon-wtu'].includes(
       draft.quotaPool
     ) ||
-    !['native', 'osc', 'unmanaged'].includes(draft.agyTitleMode) ||
+    !['native', 'osc', 'paused', 'unmanaged'].includes(draft.agyTitleMode) ||
+    !['native', 'osc', 'disabled', 'unmanaged'].includes(
+      draft.claudeTitleMode
+    ) ||
+    ![null, true, false].includes(draft.terminalTitleFromRename) ||
+    ![null, true, false].includes(draft.terminalProgressBarEnabled) ||
     typeof draft.agyCustomTitle !== 'string' ||
     draft.agyCustomTitle.length > 200 ||
     /\p{Cc}/u.test(draft.agyCustomTitle) ||
@@ -275,25 +371,37 @@ export function readDraft(cli: Cli, text: string | null): Draft {
     ) ||
     new Set(draft.presentation.modelThresholds.map(entry => entry.model))
       .size !== draft.presentation.modelThresholds.length ||
-    colors.some(color => !/^#[0-9a-f]{6}$/i.test(color)) ||
+    colors.some(color => !validColor(color, cli === 'codex')) ||
     draft.modules.some(
       module =>
-        ![0, 1, 2].includes(module.row) ||
+        !Number.isSafeInteger(module.row) ||
+        module.row < 0 ||
+        module.row > draft.rowCount ||
+        !validTextStyle(module) ||
         !validIcon(module.hex) ||
         (module.priority !== undefined && ![0, 1, 2].includes(module.priority))
     ) ||
-    ![draft.sepPad, draft.gap].every(pad => [0, 1, 2, 3].includes(pad)) ||
+    ![0, 1, 2, 3].includes(draft.sepPad) ||
+    !Number.isSafeInteger(draft.gap) ||
+    draft.gap < 0 ||
     !['auto', 'estimate'].includes(draft.costSource) ||
     !['native', 'mcp'].includes(draft.mode) ||
     typeof draft.sepChar !== 'string' ||
-    [...draft.sepChar].some(character => character.charCodeAt(0) < 32) ||
+    [...draft.sepChar].some(
+      character =>
+        character.charCodeAt(0) < 32 && !(cli === 'codex' && character === '\t')
+    ) ||
     ![draft.inPrice, draft.outPrice].every(
       price => Number.isFinite(price) && price >= 0
     )
   )
     throw new Error('Invalid statusline draft')
-  draft.modules.push(...modules.values())
-  draft.titleItems.push(...titles.values())
+  draft.modules.push(
+    ...[...modules.values()].map(module => ({ ...module, row: 0 }))
+  )
+  draft.titleItems.push(
+    ...[...titles.values()].map(item => ({ ...item, enabled: false }))
+  )
   return draft
 }
 
@@ -413,7 +521,8 @@ export function bottomPreset(
     return { ...draft, native }
   }
   const modules = modulesByCli[cli]
-  if (name === 'default') return { ...draft, modules }
+  if (name === 'default')
+    return { ...draft, rowCount: Math.max(2, draft.rowCount), modules }
   const rows = bottomPresets[cli][name]
   const firstRow = rows.flat()
   const ordered =
@@ -427,6 +536,7 @@ export function bottomPreset(
       : modules
   return {
     ...draft,
+    rowCount: Math.max(draft.rowCount, rows.length),
     modules: ordered.map(module => ({
       ...module,
       row: rows.findIndex(row => row.includes(module.id)) + 1,
@@ -450,9 +560,9 @@ const titlePresets = {
     full: ['appName', 'agentName', 'vimMode', 'folder', 'gitBranch'],
   },
   codex: {
-    default: ['run-state', 'app-name', 'project'],
-    minimal: ['spinner', 'project'],
-    full: ['run-state', 'project', 'git-branch', 'model'],
+    default: ['run-state', 'app-name', 'project-name'],
+    minimal: ['activity', 'project-name'],
+    full: ['run-state', 'project-name', 'git-branch', 'model'],
   },
 }
 
@@ -475,6 +585,7 @@ export function titlePreset(
         .map(item => ({ ...item, enabled: false })),
     ],
     exportTitle: true,
+    claudeTitleMode: cli === 'claude' ? 'osc' : draft.claudeTitleMode,
     oscTitleSync: cli === 'claude' || draft.oscTitleSync,
   }
 }
@@ -488,7 +599,9 @@ export interface Source {
 const wrapper =
   '@echo off\r\nif exist "%ProgramFiles%\\PowerShell\\7\\pwsh.exe" (\r\n  "%ProgramFiles%\\PowerShell\\7\\pwsh.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0statusline-studio.ps1"\r\n) else (\r\n  "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0statusline-studio.ps1"\r\n)\r\n'
 
-export function generateOutput(cli: Cli, draft: Draft, configPath?: string) {
+export function generateOutput(cli: Cli, input: Draft, configPath?: string) {
+  // This is also the export/deployment boundary, including programmatic callers.
+  const draft = readDraft(cli, JSON.stringify(input))
   const titles = draft.titleItems.filter(item => item.enabled)
   const request: DeployRequest = {
     cli,
@@ -499,16 +612,27 @@ export function generateOutput(cli: Cli, draft: Draft, configPath?: string) {
         ? generateAgyTitleScript(draft)
         : null,
     agyTitleMode: cli === 'agy' ? draft.agyTitleMode : null,
+    claudeTitleMode: cli === 'claude' ? draft.claudeTitleMode : null,
+    terminalTitleFromRename:
+      cli === 'claude' && draft.claudeTitleMode === 'native'
+        ? draft.terminalTitleFromRename
+        : null,
+    terminalProgressBarEnabled:
+      cli === 'claude' ? draft.terminalProgressBarEnabled : null,
     statusFields: draft.native,
     useColors: draft.useColors,
     titleFields:
       cli === 'codex' && draft.exportTitle ? titles.map(item => item.id) : null,
     oscTitle:
-      (cli === 'agy' ? draft.agyTitleMode === 'osc' : draft.oscTitleSync) &&
-      titles.length > 0,
+      (cli === 'agy'
+        ? draft.agyTitleMode === 'osc'
+        : draft.claudeTitleMode === 'osc') && titles.length > 0,
     padding: draft.padding,
     refreshInterval: draft.refreshInterval,
     hideVimIndicator: draft.hideVimIndicator,
+    agyEnabled: cli === 'agy' ? draft.agyStatus.enabled : null,
+    agyStack: cli === 'agy' ? draft.agyStatus.stack : null,
+    agyPadding: cli === 'agy' ? draft.agyStatus.padding : null,
   }
   let sources: [Source, ...Source[]]
   if (cli === 'codex') {
@@ -516,6 +640,7 @@ export function generateOutput(cli: Cli, draft: Draft, configPath?: string) {
       request.mode === 'native'
         ? [
             '[tui]',
+            'status_line_provider = "default"',
             `status_line = ${JSON.stringify(request.statusFields)}`,
             `status_line_use_colors = ${request.useColors}`,
           ]
@@ -572,7 +697,18 @@ export function generateOutput(cli: Cli, draft: Draft, configPath?: string) {
         ...(request.refreshInterval > 0 && {
           refreshInterval: request.refreshInterval,
         }),
-        ...(request.hideVimIndicator && { hideVimModeIndicator: true }),
+        hideVimModeIndicator: request.hideVimIndicator,
+      }),
+      ...(cli === 'agy' && {
+        ...(draft.agyStatus.enabled !== null && {
+          enabled: draft.agyStatus.enabled,
+        }),
+        ...(draft.agyStatus.stack !== null && {
+          stack_with_default: draft.agyStatus.stack,
+        }),
+        ...(draft.agyStatus.padding !== null && {
+          padding: draft.agyStatus.padding,
+        }),
       }),
     }
     sources = [
@@ -606,9 +742,18 @@ export function generateOutput(cli: Cli, draft: Draft, configPath?: string) {
                     : { enabled: false },
               }),
             ...(cli === 'claude' &&
-              request.oscTitle && {
-                env: { CLAUDE_CODE_DISABLE_TERMINAL_TITLE: '1' },
+              draft.claudeTitleMode !== 'unmanaged' && {
+                env: {
+                  CLAUDE_CODE_DISABLE_TERMINAL_TITLE:
+                    draft.claudeTitleMode === 'native' ? '0' : '1',
+                },
               }),
+            ...(request.terminalTitleFromRename !== null && {
+              terminalTitleFromRename: request.terminalTitleFromRename,
+            }),
+            ...(request.terminalProgressBarEnabled !== null && {
+              terminalProgressBarEnabled: request.terminalProgressBarEnabled,
+            }),
           },
           null,
           2

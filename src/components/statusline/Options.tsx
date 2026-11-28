@@ -3,6 +3,7 @@ import { FieldGroup } from '@/components/ui/field'
 import type { Cli } from '@/lib/tauri-bindings'
 import type { Draft } from '@/lib/statusline/model'
 import { PresentationFields } from './PresentationFields'
+import { LayoutFields } from './LayoutFields'
 import {
   ColorField,
   NumberField,
@@ -46,38 +47,38 @@ export function StyleFields({
         <NumberField
           label={t('studio.spacing')}
           value={cli === 'codex' ? draft.gap : draft.sepPad}
-          max={3}
+          max={cli === 'codex' ? Number.MAX_SAFE_INTEGER : 3}
           onChange={value => set(cli === 'codex' ? 'gap' : 'sepPad', value)}
         />
       </div>
       <div className="flex items-center justify-between">
         <span className="text-sm">{t('studio.separatorColor')}</span>
         <ColorField
+          codex={cli === 'codex'}
           label={t('studio.separatorColor')}
           value={draft.sepColor}
           onChange={value => set('sepColor', value)}
         />
       </div>
+      <ToggleField
+        label={t('studio.background')}
+        value={draft.useBg}
+        onChange={value => set('useBg', value)}
+      />
+      {draft.useBg && (
+        <ColorField
+          codex={cli === 'codex'}
+          label={t('studio.background')}
+          value={draft.bgColor}
+          onChange={value => set('bgColor', value)}
+        />
+      )}
       {cli === 'codex' ? (
-        <>
-          <ToggleField
-            label={t('studio.background')}
-            value={draft.useBg}
-            onChange={value => set('useBg', value)}
-          />
-          {draft.useBg && (
-            <ColorField
-              label={t('studio.background')}
-              value={draft.bgColor}
-              onChange={value => set('bgColor', value)}
-            />
-          )}
-          <ToggleField
-            label={t('studio.asyncGit')}
-            value={draft.asyncGit}
-            onChange={value => set('asyncGit', value)}
-          />
-        </>
+        <ToggleField
+          label={t('studio.asyncGit')}
+          value={draft.asyncGit}
+          onChange={value => set('asyncGit', value)}
+        />
       ) : (
         <ToggleField
           label={t('studio.truncate')}
@@ -85,6 +86,7 @@ export function StyleFields({
           onChange={value => set('autoTruncate', value)}
         />
       )}
+      <LayoutFields cli={cli} draft={draft} onChange={onChange} />
       {cli === 'agy' && (
         <>
           <ToggleField
@@ -268,6 +270,12 @@ export function SimulationFields({
         />
         {cli === 'claude' && (
           <>
+            <NumberField
+              label={t('studio.terminalLines')}
+              value={sim.terminalLines}
+              max={512}
+              onChange={value => set('terminalLines', value)}
+            />
             <TextField
               label={t('studio.lines')}
               value={sim.lines}

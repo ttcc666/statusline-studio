@@ -122,8 +122,9 @@ pub async fn run_statusline_diagnostic(
     script: String,
     payload: String,
     columns: u16,
+    lines: u16,
 ) -> Result<DiagnosticOutput> {
-    if script.len() > 1_048_576 || payload.len() as u64 > LIMIT || columns > 512 {
+    if script.len() > 1_048_576 || payload.len() as u64 > LIMIT || columns > 512 || lines > 512 {
         return Err("Diagnostic input exceeds limits".into());
     }
     let _: serde_json::Map<String, Value> =
@@ -170,6 +171,7 @@ pub async fn run_statusline_diagnostic(
                 .arg("-Diagnostic");
         }
         command.env("COLUMNS", columns.to_string());
+        command.env("LINES", lines.to_string());
         run_bounded(command, payload.as_bytes(), temp.path())
     })
     .await
@@ -622,6 +624,31 @@ mod tests {
             result.sample.as_deref(),
             Some(r#"{"session_name":"[redacted]"}"#)
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn diagnostic_passes_dimensions_and_rejects_oversized_height() {
+        let script = "param([switch]$Diagnostic)\n# Statusline Studio capture v1\n[Console]::Write(\"$env:COLUMNS,$env:LINES\")";
+        let result = tauri::async_runtime::block_on(run_statusline_diagnostic(
+            Cli::Claude,
+            script.into(),
+            "{}".into(),
+            80,
+            24,
+        ))
+        .unwrap();
+        assert!(result.success);
+        assert_eq!(result.stdout, "80,24");
+        assert!(result.stderr.is_empty());
+        assert!(tauri::async_runtime::block_on(run_statusline_diagnostic(
+            Cli::Claude,
+            script.into(),
+            "{}".into(),
+            80,
+            513
+        ))
+        .is_err());
     }
 
     #[test]

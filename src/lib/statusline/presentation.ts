@@ -1,4 +1,5 @@
 import type { StatusModule } from './model'
+import { defaultCustomBar, type CustomBar } from './custom-styles'
 
 export const barStyles = {
   none: ['', ''],
@@ -17,7 +18,7 @@ export interface Thresholds {
 
 export interface Presentation extends Thresholds {
   healthColors: boolean
-  barStyle: keyof typeof barStyles
+  barStyle: keyof typeof barStyles | 'custom'
   adaptiveLayout: boolean
   modelThresholds: { model: string; thresholds: Thresholds }[]
 }
@@ -76,11 +77,50 @@ export function metricColor(
   return danger ? '#ef4444' : warning ? '#f59e0b' : '#22c55e'
 }
 
-export function gauge(value: number, style: Presentation['barStyle']) {
-  if (style === 'none') return ''
+export function resolveBar(
+  style: Presentation['barStyle'],
+  custom: CustomBar
+): CustomBar {
+  if (style === 'custom') return custom
   const [full, empty] = barStyles[style]
-  const count = Math.floor((Math.max(0, Math.min(100, value)) * 8) / 100 + 0.5)
-  return full.repeat(count) + empty.repeat(8 - count) + ' '
+  return {
+    full,
+    empty,
+    length: 8,
+    prefix: '',
+    suffix: '',
+    showPercentage: true,
+  }
+}
+
+export function gauge(
+  value: number,
+  style: Presentation['barStyle'],
+  custom = defaultCustomBar
+) {
+  if (style === 'none') return ''
+  const bar = resolveBar(style, custom)
+  const count = Math.floor(
+    (Math.max(0, Math.min(100, value)) * bar.length) / 100 + 0.5
+  )
+  return (
+    bar.prefix +
+    bar.full.repeat(count) +
+    bar.empty.repeat(bar.length - count) +
+    bar.suffix +
+    ' '
+  )
+}
+
+export function gaugeMetric(
+  value: number,
+  style: Presentation['barStyle'],
+  custom: CustomBar
+) {
+  const bar = gauge(value, style, custom)
+  return style === 'custom' && !custom.showPercentage
+    ? bar.slice(0, -1)
+    : `${bar}${value}%`
 }
 
 export function modulePriority(module: StatusModule) {

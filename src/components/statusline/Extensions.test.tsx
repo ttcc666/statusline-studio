@@ -100,6 +100,7 @@ describe('extension controls', () => {
       )
     )
     const args = vi.mocked(commands.runStatuslineDiagnostic).mock.calls[0]
+    expect(args?.slice(3)).toEqual([120, 40])
     expect(args?.[1]).toContain('param([switch]$Diagnostic)')
     expect(JSON.parse(args?.[2] ?? '')).toEqual({
       session_name: 'secret title',

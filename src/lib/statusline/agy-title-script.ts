@@ -1,6 +1,8 @@
 import type { Draft } from './model'
-import { psSafeLiteral } from './powershell'
+import { psSafeLiteral, shellPayload } from './powershell'
 import { shellGit } from './git-script'
+import { shellModelTitle } from './shell-title'
+import { shellFieldExpressions, shellFields } from './shell-fields'
 
 // Background servers do not make the main agent busy. Only running agents do.
 export const agyActivity = String.raw`
@@ -24,22 +26,26 @@ else {
 
 export function generateAgyTitleScript(draft: Draft) {
   const values: Record<string, string> = {
+    ...shellFieldExpressions('agy'),
     appName: "'agy'",
     agentState: '$stateTxt',
     spinner:
       "$(if ($stateTxt -in @('WORKING', 'TOOL') -or $runningAgents -gt 0) { '*' } else { '' })",
     folder: '$folder',
     vcsBranch: '$gitBranch',
-    model: '$data.model.display_name',
+    model: '$(Title-Model $data.model.display_name $data.model.effort)',
     agentName: '$data.agent.name',
     convTitle: '$topic',
+    taskCount: '$(if ($data.task_count -gt 0) { "$($data.task_count) task" })',
   }
   const items = draft.titleItems.filter(item => item.enabled && values[item.id])
   return `# Statusline Studio native title: pure stdin -> stdout
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
-$data = [Console]::In.ReadToEnd() | ConvertFrom-Json
+${shellPayload}
+${shellFields('agy', draft, true)}
 ${agyActivity}
+${shellModelTitle}
 $directory = if ($data.workspace.current_dir) { [string]$data.workspace.current_dir } else { [string]$data.cwd }
 $folder = if ($directory) { Split-Path -Leaf $directory.TrimEnd('\\', '/') } else { '' }
 ${

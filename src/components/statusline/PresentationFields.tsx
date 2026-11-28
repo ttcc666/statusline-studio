@@ -11,6 +11,7 @@ import {
   type Thresholds,
 } from '@/lib/statusline/presentation'
 import { SelectField, TextField, ToggleField } from './Fields'
+import { CustomStyleFields } from './CustomStyleFields'
 
 function ThresholdFields({
   value,
@@ -102,14 +103,22 @@ export function PresentationFields({
       <SelectField
         label={t('studio.barStyle')}
         value={settings.barStyle}
-        options={Object.keys(barStyles).map(style => [
+        options={[...Object.keys(barStyles), 'custom'].map(style => [
           style,
-          t(`studio.bars.${style as keyof typeof barStyles}`),
+          t(`studio.bars.${style}`),
         ])}
         onChange={barStyle =>
-          set({ barStyle: barStyle as keyof typeof barStyles })
+          set({ barStyle: barStyle as Draft['presentation']['barStyle'] })
         }
       />
+      {settings.barStyle === 'custom' && (
+        <CustomStyleFields
+          key={JSON.stringify(draft.customStyles.bar)}
+          kind="bar"
+          styles={draft.customStyles}
+          onChange={customStyles => onChange({ ...draft, customStyles })}
+        />
+      )}
       {cli !== 'codex' ? (
         <ToggleField
           label={t('studio.adaptiveLayout')}

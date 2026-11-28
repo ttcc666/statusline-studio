@@ -38,7 +38,12 @@ const fields: Record<Cli, [string, string, string, string][]> = {
       'thinking.enabled',
       '显示启用或关闭；缺失时隐藏',
     ],
-    ['sessionName', '会话名称', 'session_name', '手动名称或自动生成的标题'],
+    [
+      'sessionName',
+      '会话名称',
+      'session_name',
+      '已有名称或 /rename；启用自定义标题会停止自动命名',
+    ],
     [
       'pullRequest',
       'PR 与审核状态',

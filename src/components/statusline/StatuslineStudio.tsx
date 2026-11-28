@@ -52,8 +52,11 @@ import { useUIStore } from '@/store/ui-store'
 import { useTheme } from '@/hooks/use-theme'
 import { saveStatuslineDraft, statuslineQuery } from '@/services/statusline'
 import { ModuleFields, TitleFields } from './ModuleFields'
+import { PreviewToken } from './PreviewToken'
+import { displayColor } from '@/lib/statusline/capabilities'
 import { SimulationFields, StyleFields } from './Options'
-import { SelectField, TextField, ToggleField } from './Fields'
+import { SelectField } from './Fields'
+import { TitleOptions } from './TitleOptions'
 import { SourcePanel } from './SourcePanel'
 import { DiagnosticsPanel } from './DiagnosticsPanel'
 
@@ -313,6 +316,7 @@ function Workbench({
                   ))}
                 </div>
                 <ModuleFields
+                  cli={cli}
                   draft={draft}
                   native={native}
                   mcp={mcp}
@@ -323,50 +327,7 @@ function Workbench({
                 value="title"
                 className="flex min-h-0 flex-col gap-3 overflow-y-auto"
               >
-                {isCodex ? (
-                  <ToggleField
-                    label={t('studio.exportTitle')}
-                    value={draft.exportTitle}
-                    onChange={exportTitle =>
-                      onChange({ ...draft, exportTitle })
-                    }
-                  />
-                ) : cli === 'agy' ? (
-                  <>
-                    <SelectField
-                      label={t('studio.agyTitleMode')}
-                      value={draft.agyTitleMode}
-                      options={[
-                        ['native', t('studio.titleNative')],
-                        ['osc', t('studio.titleOsc')],
-                        ['unmanaged', t('studio.titleUnmanaged')],
-                      ]}
-                      onChange={mode =>
-                        onChange({
-                          ...draft,
-                          agyTitleMode: mode as Draft['agyTitleMode'],
-                          oscTitleSync: mode === 'osc',
-                        })
-                      }
-                    />
-                    <TextField
-                      label={t('studio.customTitle')}
-                      value={draft.agyCustomTitle}
-                      maxLength={200}
-                      onChange={agyCustomTitle =>
-                        onChange({ ...draft, agyCustomTitle })
-                      }
-                    />
-                  </>
-                ) : (
-                  <ToggleField
-                    label={t('studio.oscTitle')}
-                    value={draft.oscTitleSync}
-                    onChange={oscTitleSync =>
-                      onChange({ ...draft, oscTitleSync })
-                    }
-                  />
-                )}
+                <TitleOptions cli={cli} draft={draft} onChange={onChange} />
                 <div className="flex flex-wrap gap-1.5">
                   {presets.map(name => (
                     <Button
@@ -381,7 +342,7 @@ function Workbench({
                 </div>
                 <TitleFields draft={draft} onChange={onChange} />
                 {((isCodex && request.titleFields) ||
-                  (cli === 'agy' && draft.agyTitleMode === 'native')) && (
+                  (cli === 'agy' && draft.agyTitleMode !== 'osc')) && (
                   <Button
                     variant="outline"
                     disabled={busy || !writable}
@@ -479,8 +440,8 @@ function Workbench({
                   <div
                     className="statusline-glyph min-h-24 overflow-x-auto px-4 py-4 select-text"
                     style={
-                      mcp && draft.useBg
-                        ? { backgroundColor: draft.bgColor }
+                      !native && (mcp || draft.useColors) && draft.useBg
+                        ? { backgroundColor: displayColor(draft.bgColor) }
                         : undefined
                     }
                   >
@@ -488,15 +449,16 @@ function Workbench({
                       terminal.rows.map((row, rowIndex) => (
                         <div
                           className={cn(
-                            'whitespace-pre leading-6',
-                            mcp && 'flex flex-wrap'
+                            'min-h-6 whitespace-pre leading-6',
+                            mcp &&
+                              (draft.wrap === 'wrap'
+                                ? 'flex flex-wrap'
+                                : 'flex flex-nowrap')
                           )}
                           key={rowIndex}
                         >
                           {row.map((token, index) => (
-                            <span key={index} style={{ color: token.color }}>
-                              {token.text}
-                            </span>
+                            <PreviewToken key={index} token={token} />
                           ))}
                         </div>
                       ))
@@ -505,6 +467,24 @@ function Workbench({
                     )}
                   </div>
                 </div>
+                {cli === 'agy' && (
+                  <p className="text-xs text-muted-foreground">
+                    {t('studio.agy.previewHint')}{' '}
+                    {t('studio.agy.previewState', {
+                      enabled: t(
+                        draft.agyStatus.enabled === null
+                          ? 'studio.preserve'
+                          : `studio.agy.enabled.${draft.agyStatus.enabled}`
+                      ),
+                      stack: t(
+                        draft.agyStatus.stack === null
+                          ? 'studio.preserve'
+                          : `studio.agy.stack.${draft.agyStatus.stack}`
+                      ),
+                      padding: draft.agyStatus.padding ?? t('studio.preserve'),
+                    })}
+                  </p>
+                )}
                 <h2 className="flex shrink-0 items-center gap-2 text-sm font-semibold">
                   <FileCode2 className="size-4" />
                   {t('studio.source')}

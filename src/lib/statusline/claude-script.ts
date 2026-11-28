@@ -1,19 +1,21 @@
 import type { Draft } from './model'
+import { shellOscTitle } from './shell-title'
+import { shellFieldExpressions, shellFields } from './shell-fields'
 import { shellPresentation, shellRow, claudeQuota } from './shell-presentation'
 import { shellGit } from './git-script'
 import { shellCapture } from './capture-script'
-import { psSafeLiteral, shellSeparator } from './powershell'
+import { shellDailyCost } from './daily-cost'
+import { shellLayout } from './shell-layout'
+import { psSafeLiteral, shellSeparator, shellPayload } from './powershell'
 
 export function generateClaudeScript(state: Draft) {
   const sepStr = shellSeparator(state)
-  const l1 = state.modules.filter(m => m.row === 1)
-  const l2 = state.modules.filter(m => m.row === 2)
-
   const valMap: Record<string, string> = {
+    ...shellFieldExpressions('claude'),
     modelName: '$modelName',
     modelId: '$modelId',
     contextUsed:
-      '$(if ($null -ne $ctxUsedPct) { "$(Gauge $ctxUsedPct)$ctxUsedPct%" + $(if ($tokLabel) { " · $tokLabel" }) } else { "" })',
+      '$(if ($null -ne $ctxUsedPct) { "$(Gauge $ctxUsedPct)" + $(if ($tokLabel) { " · $tokLabel" }) } else { "" })',
     contextRem:
       '$(if ($null -ne $ctxRemPct) { "$ctxRemPct% left" } else { "" })',
     tokenDetail:
@@ -41,14 +43,24 @@ export function generateClaudeScript(state: Draft) {
       '$(if ($null -ne $data.thinking.enabled) { if ($data.thinking.enabled) { "Thinking on" } else { "Thinking off" } })',
     sessionName: '$data.session_name',
     pullRequest:
-      '$(if ($null -ne $data.pr.number) { "$($data.pr.kind)$([char]35)$($data.pr.number) $($data.pr.review_state)".Trim() })',
+      '$(if ($null -ne $data.pr.number) { "$(if ($data.pr.kind -eq "mr") { "MR" } else { "PR" })#$($data.pr.number) $($data.pr.review_state)".Trim() })',
     gitDiff: '$gitDiff',
   }
   const quotaValues = { limit5h: '$fiveHour', limitWeekly: '$weekly' }
-  const l1Code = shellRow(l1, valMap, '$ctxUsedPct', quotaValues)
-  const l2Code = shellRow(l2, valMap, '$ctxUsedPct', quotaValues)
+  const rows = Array.from(
+    { length: state.rowCount },
+    (_, index) =>
+      `@{ items = ${shellRow(
+        state.modules.filter(m => m.row === index + 1),
+        valMap,
+        '$ctxUsedPct',
+        quotaValues,
+        true
+      )} }`
+  ).join(',\n')
 
   const titlePsMap: Record<string, string> = {
+    ...shellFieldExpressions('claude'),
     appName: '"claude"',
     folder: '$dirName',
     gitBranch: '$gitBranch',
@@ -63,38 +75,24 @@ export function generateClaudeScript(state: Draft) {
     ? (() => {
         const exprs = state.titleItems
           .filter(t => t.enabled && titlePsMap[t.id])
-          .map(t => '    ' + titlePsMap[t.id])
-          .join(',\n')
-        if (!exprs) return '# (未启用任何标题项)'
-        return `$titleExprs = @(
-${exprs}
-) | Where-Object { -not [string]::IsNullOrEmpty($_) }
-if (-not $Diagnostic -and $titleExprs.Count -gt 0) {
-    try {
-  $winTitle = $titleExprs -join " · "
-  [System.IO.File]::WriteAllText("\\\\.\\CONOUT$", "$([char]27)]0;$winTitle$([char]7)", [System.Text.Encoding]::UTF8)
-    } catch {}
-}`
+          .map(t => titlePsMap[t.id] as string)
+        return shellOscTitle(exprs)
       })()
     : '# (已关闭 OSC 0 终端标题同步)'
 
-  const truncHelper = state.autoTruncate
-    ? `
-# 按官方规范读取 COLUMNS 环境变量，预留 4 列防止截断省略号
+  const truncHelper = `
+# 内容宽度 = COLUMNS - 界面留白 4 列 - 两侧 padding；-1 表示宽度未知。
 $colsEnv = [Environment]::GetEnvironmentVariable("COLUMNS")
-$maxCols = if ($colsEnv -and ($colsEnv -as [int]) -gt 20) { ([int]$colsEnv) - 4 } else { 0 }
-`
-    : `
-$maxCols = 0
+$maxCols = if (($colsEnv -as [int]) -gt 0) { [math]::Max(0, ([int]$colsEnv) - 4 - 2 * ${state.padding}) } else { -1 }
 `
 
   return `param([switch]$Diagnostic)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
-$raw = [Console]::In.ReadToEnd()
+${shellPayload}
 
 $baseDir = $PSScriptRoot
-$data = $raw | ConvertFrom-Json
+${shellFields('claude', state)}
 ${shellCapture('claude')}
 
 function Num($v) {
@@ -108,8 +106,6 @@ function Fmt-K([double]$n) {
     return "0k"
 }
 
-$e = [char]27
-function C($r, $g, $b, $txt) { "$e[38;2;\${r};\${g};\${b}m$txt$e[0m" }
 $plainSep = ${psSafeLiteral(sepStr)}
 $plainDot = $plainSep
 ${shellPresentation(state)}
@@ -173,30 +169,8 @@ $sessCostTxt = if ($null -ne $sessCostVal) {
     "\`$$($sessCostVal.ToString('0.00'))"
 } else { "--" }
 
-$todayStr   = Get-Date -Format "yyyy-MM-dd"
 $sessId     = if ($data -and $data.session_id) { [string]$data.session_id } else { "default" }
-$ledgerPath = "$baseDir\\daily_cost.json"
-$sessions   = @{}
-if (-not $Diagnostic) {
-    if (Test-Path $ledgerPath) {
-  $ledger = Get-Content $ledgerPath -Raw | ConvertFrom-Json
-  if ($ledger.date -eq $todayStr -and $ledger.sessions) {
-      foreach ($p in $ledger.sessions.PSObject.Properties) {
-          $sessions[$p.Name] = [double]$p.Value
-      }
-  }
-    }
-}
-if ($null -ne $sessCostVal) {
-    $sessions[$sessId] = $sessCostVal
-}
-$todayCostVal = ($sessions.Values | Measure-Object -Sum).Sum
-if (-not $Diagnostic) {
-    @{ date = $todayStr; sessions = $sessions } | ConvertTo-Json -Depth 5 | Set-Content $ledgerPath -Encoding UTF8
-}
-$todayCostTxt = if ($Diagnostic) { '' } elseif ($sessions.Count -gt 0) {
-    "\`$$($todayCostVal.ToString('0.00')) today"
-} else { "-- today" }
+${shellDailyCost}
 
 # 消费限额 (v2.1.284+ rate_limits.spend_limit)
 $spendLimitTxt = ""
@@ -230,16 +204,13 @@ $shortSessId = if ($sessId.Length -ge 8 -and $sessId -ne "default") { "#" + $ses
 $verTxt      = if ($data -and $data.version) { "v$($data.version)" } else { "" }
 ${truncHelper}
 
-# 同步终端窗口/标签页标题 (OSC 0 写入 CONOUT$)
+# 同步终端窗口/标签页标题（使用控制台标题 API）
 ${oscBlock}
 
 # 组装状态栏输出行
-$parts1 = ${l1Code}
-$line1 = Render-Row $parts1 $maxCols
-if ($line1) { [Console]::WriteLine($line1) }
-
-$parts2 = ${l2Code}
-$line2 = Render-Row $parts2 $maxCols
-if ($line2) { [Console]::WriteLine($line2) }
+${shellLayout(state)}
+$linesEnv = [Environment]::GetEnvironmentVariable('LINES') -as [int]
+$maxRows = if (${state.autoHeight ? '$true' : '$false'} -and $linesEnv -gt 0) { [math]::Max(0, $linesEnv - ${state.reserveRows}) } else { -1 }
+Write-Layout @(${rows}) $maxCols $maxRows
 `
 }

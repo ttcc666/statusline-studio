@@ -59,6 +59,7 @@ describe('statusline artifacts', () => {
       try {
         const draft = defaultDraft('claude')
         draft.oscTitleSync = false
+        draft.claudeTitleMode = 'unmanaged'
         draft.autoTruncate = false
         draft.modules = draft.modules.map(module => ({
           ...module,
@@ -91,6 +92,7 @@ describe('statusline artifacts', () => {
               scriptPath,
             ],
             {
+              windowsHide: true,
               input: JSON.stringify({
                 session_id: 'fixture',
                 cost,
@@ -118,6 +120,7 @@ describe('statusline artifacts', () => {
           expect(ledger).toEqual({
             date,
             sessions: expectedSessions,
+            baseline: {},
           })
         }
       } finally {
@@ -157,6 +160,7 @@ describe('statusline artifacts', () => {
           const command = JSON.parse(settings.text).statusLine.command
           // Match agy's Windows cmd /c argument serialization (not shell: true).
           const result = spawnSync('cmd.exe', ['/c', command], {
+            windowsHide: true,
             cwd: tmpdir(),
             input: JSON.stringify({
               model: { display_name: 'Agy Command Fixture' },
@@ -183,7 +187,7 @@ describe('statusline artifacts', () => {
     expect(result.sources[0]?.text).toContain(
       'status_line = ["context-remaining","five-hour-limit","model-with-reasoning"'
     )
-    expect(result.request.titleFields).toContain('project')
+    expect(result.request.titleFields).toContain('project-name')
     draft.native = []
     expect(generateOutput('codex', draft).sources[0]?.text).toContain(
       'status_line = []'
@@ -199,6 +203,7 @@ describe('statusline artifacts', () => {
         for (const cli of ['agy', 'claude'] as const) {
           const draft = defaultDraft(cli)
           draft.oscTitleSync = false
+          draft.claudeTitleMode = 'unmanaged'
           draft.sepChar = "'"
           const branchId = cli === 'agy' ? 'vcsBranch' : 'gitBranch'
           draft.modules = draft.modules.map(module => ({
@@ -238,7 +243,7 @@ describe('statusline artifacts', () => {
                 '-File',
                 join(directory, 'statusline-studio.ps1'),
               ],
-              { input, encoding: 'utf8', timeout: 10000 }
+              { windowsHide: true, input, encoding: 'utf8', timeout: 10000 }
             )
             expect(output.error).toBeUndefined()
             expect(output.stderr).toBe('')
@@ -253,7 +258,13 @@ describe('statusline artifacts', () => {
           const wrapper = spawnSync(
             'cmd.exe',
             ['/d', '/s', '/c', 'statusline-studio.cmd'],
-            { cwd: directory, input, encoding: 'utf8', timeout: 10000 }
+            {
+              windowsHide: true,
+              cwd: directory,
+              input,
+              encoding: 'utf8',
+              timeout: 10000,
+            }
           )
           expect(wrapper.status, wrapper.stderr).toBe(0)
           expect(wrapper.stdout).toContain('Fixture Model')
@@ -262,6 +273,7 @@ describe('statusline artifacts', () => {
             'cmd.exe',
             ['/d', '/s', '/c', 'statusline-studio.cmd'],
             {
+              windowsHide: true,
               cwd: directory,
               input: JSON.stringify({
                 model: { display_name: wideModel },
@@ -339,6 +351,7 @@ describe('statusline artifacts', () => {
         process.platform === 'win32' ? 'python.exe' : 'python3',
         [file],
         {
+          windowsHide: true,
           input:
             requests
               .map(message => JSON.stringify({ jsonrpc: '2.0', ...message }))
