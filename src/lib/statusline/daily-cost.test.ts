@@ -96,6 +96,54 @@ function fixture({ cli, executable }: (typeof runtimes)[number]) {
   return { directory, file, ledger, key, args, input, run, read, executable }
 }
 
+function holdLedger(
+  f: ReturnType<typeof fixture>,
+  mode: 'busy lock' | 'blocked replacement'
+) {
+  const holderFile = join(f.directory, 'hold.ps1')
+  writeFileSync(
+    holderFile,
+    `param($path, $mode)
+$ErrorActionPreference = 'Stop'
+$access = if ($mode -eq 'busy lock') { [IO.FileAccess]::ReadWrite } else { [IO.FileAccess]::Read }
+$file = [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, $access, [IO.FileShare]::ReadWrite)
+try {
+    if ($mode -eq 'busy lock') { $file.Lock(0, 1) }
+    [Console]::Out.WriteLine('ready')
+    [Console]::Out.Flush()
+    [void][Console]::In.ReadLine()
+} finally { $file.Dispose() }
+`
+  )
+  const holder = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-File',
+      holderFile,
+      mode === 'busy lock' ? f.ledger + '.lock' : f.ledger,
+      mode,
+    ],
+    { windowsHide: true, stdio: 'pipe', timeout: 15000 }
+  )
+  let error = ''
+  holder.stderr.setEncoding('utf8').on('data', text => {
+    error += text
+  })
+  const closed = new Promise<number | null>(resolve =>
+    holder.on('close', resolve)
+  )
+  const ready = new Promise<void>((resolve, reject) => {
+    holder.stdout.once('data', () => resolve())
+    holder.once('error', reject)
+    holder.once('exit', code =>
+      reject(new Error(`Lock holder exited: ${code}: ${error}`))
+    )
+  })
+  return { holder, ready, closed }
+}
+
 describe.runIf(process.platform === 'win32').each(runtimes)(
   'daily cost $name',
   runtime => {
@@ -223,6 +271,115 @@ describe.runIf(process.platform === 'win32').each(runtimes)(
       }
     }, 60000)
 
+    it.runIf(runtime.cli !== 'codex')(
+      'waits for a contended ledger and preserves the intervening update',
+      async () => {
+        const f = fixture(runtime)
+        writeFileSync(
+          f.ledger,
+          JSON.stringify({
+            date: date(new Date()),
+            [f.key]: { previous: 7 },
+            baseline: {},
+          })
+        )
+        // Signal the first real lock attempt so cold process startup cannot
+        // consume the contention interval before the renderer reaches the lock.
+        writeFileSync(
+          f.file,
+          readFileSync(f.file, 'utf8').replace(
+            '$lock.Lock(0, 1)',
+            "[Console]::Out.WriteLine('waiting'); [Console]::Out.Flush(); $lock.Lock(0, 1)"
+          )
+        )
+        const { holder, ready, closed } = holdLedger(f, 'busy lock')
+        let release: ReturnType<typeof setTimeout> | undefined
+        try {
+          await ready
+          const child = spawn(f.executable, f.args, {
+            windowsHide: true,
+            stdio: 'pipe',
+            timeout: 10000,
+          })
+          let output = ''
+          let error = ''
+          child.stdout.setEncoding('utf8').on('data', text => {
+            output += text
+          })
+          child.stderr.setEncoding('utf8').on('data', text => {
+            error += text
+          })
+          child.stdout.once('data', () => {
+            release = setTimeout(() => {
+              writeFileSync(
+                f.ledger,
+                JSON.stringify({
+                  date: date(new Date()),
+                  [f.key]: { previous: 7, other: 5 },
+                  baseline: {},
+                })
+              )
+              holder.stdin.end('\n')
+            }, 1000)
+          })
+          const finished = new Promise<number | null>((resolve, reject) => {
+            child.once('error', reject)
+            child.once('close', resolve)
+          })
+          child.stdin.end(f.input(3, 'new-session'))
+          expect(await finished, error).toBe(0)
+          expect(error).toBe('')
+          expect(output.trim().split(/\r?\n/).at(-1)).toBe('$15.00 today')
+          expect(f.read()).toEqual({
+            date: date(new Date()),
+            [f.key]: { previous: 7, other: 5, 'new-session': 3 },
+            baseline: {},
+          })
+        } finally {
+          clearTimeout(release)
+          if (!holder.stdin.writableEnded) holder.stdin.end('\n')
+          await closed
+          rmSync(f.directory, { recursive: true, force: true })
+        }
+      },
+      30000
+    )
+
+    it.runIf(runtime.cli !== 'codex')(
+      'surfaces non-contention lock failures without reporting a busy ledger',
+      () => {
+        const f = fixture(runtime)
+        const original = JSON.stringify({
+          date: date(new Date()),
+          [f.key]: { fixture: 9 },
+          baseline: {},
+        })
+        try {
+          writeFileSync(f.ledger, original)
+          writeFileSync(
+            f.file,
+            readFileSync(f.file, 'utf8').replace(
+              '$lock.Lock(0, 1)',
+              "throw [IO.IOException]::new('Ledger lock I/O failure', -2147024846)"
+            )
+          )
+          const run = spawnSync(f.executable, f.args, {
+            windowsHide: true,
+            input: f.input(10),
+            encoding: 'utf8',
+            timeout: 10000,
+          })
+          expect(run.status, run.stderr).toBe(1)
+          expect(run.stderr).toContain('Ledger lock I/O failure')
+          expect(run.stderr).not.toContain('Daily cost ledger is busy')
+          expect(readFileSync(f.ledger, 'utf8')).toBe(original)
+        } finally {
+          rmSync(f.directory, { recursive: true, force: true })
+        }
+      },
+      30000
+    )
+
     it('leaves invalid ledgers intact and surfaces the failure', () => {
       const f = fixture(runtime)
       try {
@@ -296,48 +453,9 @@ describe.runIf(process.platform === 'win32').each(runtimes)(
           [f.key]: { fixture: 9 },
         })
         writeFileSync(f.ledger, original)
-        const holderFile = join(f.directory, 'hold.ps1')
-        writeFileSync(
-          holderFile,
-          `param($path, $mode)
-$ErrorActionPreference = 'Stop'
-$access = if ($mode -eq 'busy lock') { [IO.FileAccess]::ReadWrite } else { [IO.FileAccess]::Read }
-$file = [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, $access, [IO.FileShare]::ReadWrite)
-try {
-    if ($mode -eq 'busy lock') { $file.Lock(0, 1) }
-    [Console]::Out.WriteLine('ready')
-    [Console]::Out.Flush()
-    [void][Console]::In.ReadLine()
-} finally { $file.Dispose() }
-`
-        )
-        const holder = spawn(
-          'powershell.exe',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-File',
-            holderFile,
-            mode === 'busy lock' ? f.ledger + '.lock' : f.ledger,
-            mode,
-          ],
-          { windowsHide: true, stdio: 'pipe', timeout: 15000 }
-        )
-        let error = ''
-        holder.stderr.setEncoding('utf8').on('data', text => {
-          error += text
-        })
-        const closed = new Promise<number | null>(resolve =>
-          holder.on('close', resolve)
-        )
+        const { holder, ready, closed } = holdLedger(f, mode)
         try {
-          await new Promise<void>((resolve, reject) => {
-            holder.stdout.once('data', () => resolve())
-            holder.once('error', reject)
-            holder.once('exit', code =>
-              reject(new Error(`Lock holder exited: ${code}: ${error}`))
-            )
-          })
+          await ready
           const run = spawnSync(f.executable, f.args, {
             windowsHide: true,
             input: f.input(10),

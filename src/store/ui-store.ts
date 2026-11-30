@@ -3,8 +3,8 @@ import { devtools } from 'zustand/middleware'
 import type { Cli } from '@/lib/tauri-bindings'
 
 interface UIState {
-  studioView: 'statusline' | 'providers'
-  setStudioView: (view: 'statusline' | 'providers') => void
+  studioView: 'statusline' | 'providers' | 'control'
+  setStudioView: (view: 'statusline' | 'providers' | 'control') => void
   statuslineCli: Cli
   setStatuslineCli: (cli: Cli) => void
   leftSidebarVisible: boolean

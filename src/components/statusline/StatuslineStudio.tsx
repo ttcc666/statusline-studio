@@ -60,6 +60,7 @@ import { TitleOptions } from './TitleOptions'
 import { SourcePanel } from './SourcePanel'
 import { DiagnosticsPanel } from './DiagnosticsPanel'
 import { ProviderStudio } from '@/components/providers/ProviderStudio'
+import { ControlCenter } from '@/components/control-center/ControlCenter'
 
 const cliIcons = {
   agy: '/icons/lobehub/antigravity-color.svg',
@@ -653,7 +654,7 @@ export function StatuslineStudio() {
   const [drafts, setDrafts] = useState<Partial<Record<Cli, Draft>>>({})
   return (
     <div className="flex h-full min-h-0">
-      {navigationVisible && (
+      {navigationVisible && view !== 'control' && (
         <aside className="flex w-44 shrink-0 flex-col gap-4 border-e bg-card p-3 pt-5">
           <h2 className="px-2 text-xs font-semibold text-muted-foreground">
             {t('studio.workspaces')}
@@ -721,8 +722,18 @@ export function StatuslineStudio() {
           >
             {t('providers.title')}
           </Button>
+          <Button
+            variant={view === 'control' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={view === 'control'}
+            onClick={() => setView('control')}
+          >
+            {t('control.title')}
+          </Button>
         </div>
-        {view === 'providers' ? (
+        {view === 'control' ? (
+          <ControlCenter />
+        ) : view === 'providers' ? (
           <ProviderStudio key={cli} cli={cli} />
         ) : (
           <Workbench

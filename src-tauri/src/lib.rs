@@ -7,6 +7,8 @@
 mod bindings;
 mod commands;
 mod config_deployment;
+mod control_center;
+mod plugin_center;
 mod protected_storage;
 mod providers;
 mod types;
@@ -120,6 +122,9 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         .manage(commands::statusline::DeploymentState::default())
         .manage(providers::ProviderDeploymentState::default())
+        .manage(control_center::ControlDeploymentState::default())
+        .manage(control_center::marketplace::MarketDownloads::default())
+        .manage(plugin_center::PluginManager::default())
         .setup(|app| {
             log::info!("Application starting up");
             log::debug!(

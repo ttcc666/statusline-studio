@@ -47,7 +47,7 @@ PowerShell 7.5+ 解析 payload 时使用 DateKind=String，避免 ISO 时间被�
 
 `daily-cost.ts` 共享 agy/Claude 的 PowerShell 代码，并提供等价 Python 实现。继续使用 `daily_cost.json` / `daily_cost_cache.json`，分别保存 `sessions` / `threads` 最新累计值，新增 `baseline`。按本地日期汇总 `max(0, cumulative - baseline)`；换日将此前完整累计映射复制为基线，保留未再次打开的会话。明确的零值和下调采用最新官方值；缺失或 null 不写当前会话记录。
 
-旧账本先保留一次逐字节 `.before-baseline.bak`：同日升级用空基线保留旧金额，跨日升级用旧累计映射作为基线。每次读改写都持有旁路 `.lock` 文件锁，最多等待 500ms；持锁期间写同目录临时文件，再原子替换目标。临时文件在失败时清理，锁随句柄关闭释放，损坏数据及锁/写入失败直接报错。锁文件保留供下次使用，不按文件是否存在判断锁状态。
+旧账本先保留一次逐字节 `.before-baseline.bak`：同日升级用空基线保留旧金额，跨日升级用旧累计映射作为基线。每次读改写都持有旁路 `.lock` 文件锁。PowerShell 使用 Stopwatch 单调计时，遇 Windows 锁冲突（错误码 33）每 10ms 重试，最多等待 2 秒；其他 I/O 错误直接报错。仅成功取得锁后才在 finally 中显式 Unlock，并保证关闭句柄。Python 继续使用 500ms 单调计时等待。持锁期间写同目录临时文件，再原子替换目标；临时文件在失败时清理，损坏数据及锁/写入失败直接报错。锁文件保留供下次使用，不按文件是否存在判断锁状态。
 
 Diagnostic / Codex `--test` 不读写费用账本或其锁与备份。首次观察且无基线的会话从零开始计算，因此仅是本地增量估算；不保证精确午夜切分，不扫描历史。回退须先停 CLI、保留当前账本，再恢复升级备份及旧脚本。
 

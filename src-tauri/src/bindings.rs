@@ -2,8 +2,8 @@ use tauri_specta::{collect_commands, Builder};
 
 pub fn generate_bindings() -> Builder<tauri::Wry> {
     use crate::commands::{
-        notifications, preferences, providers, quick_pane, recovery, statusline,
-        statusline_diagnostics,
+        control_center, notifications, plugin_center, preferences, providers, quick_pane, recovery,
+        statusline, statusline_diagnostics,
     };
 
     Builder::<tauri::Wry>::new().commands(collect_commands![
@@ -36,6 +36,32 @@ pub fn generate_bindings() -> Builder<tauri::Wry> {
         providers::plan_provider,
         providers::plan_provider_restore,
         providers::apply_provider,
+        control_center::read_control_center,
+        control_center::read_control_scopes,
+        control_center::add_control_project,
+        control_center::remove_control_project,
+        control_center::read_market_sources,
+        control_center::save_market_source,
+        control_center::search_marketplace,
+        control_center::read_market_detail,
+        control_center::check_control_skill_update,
+        control_center::update_control_skill,
+        control_center::install_market_resource,
+        control_center::cancel_market_download,
+        control_center::inspect_control_clients,
+        control_center::save_control_mcp,
+        control_center::edit_control_mcp,
+        control_center::set_control_targets,
+        control_center::delete_control_resource,
+        control_center::import_control_existing,
+        control_center::import_control_skill,
+        control_center::plan_control_sync,
+        control_center::plan_control_restore,
+        control_center::apply_control_plan,
+        plugin_center::read_plugin_center,
+        plugin_center::preview_plugin_action,
+        plugin_center::apply_plugin_action,
+        plugin_center::cancel_plugin_operation,
     ])
 }
 

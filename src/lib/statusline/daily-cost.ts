@@ -5,13 +5,16 @@ $todayCostTxt = ''
 if (-not $Diagnostic) {
     $ledgerPath = Join-Path $baseDir 'daily_cost.json'
     $lock = [IO.File]::Open("$ledgerPath.lock", [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::ReadWrite)
+    $ledgerLocked = $false
     try {
-        $deadline = [DateTime]::UtcNow.AddMilliseconds(500)
+        $lockWait = [Diagnostics.Stopwatch]::StartNew()
         while ($true) {
-            try { $lock.Lock(0, 1); break }
+            try { $lock.Lock(0, 1); $ledgerLocked = $true; break }
             catch [IO.IOException] {
-                if ([DateTime]::UtcNow -ge $deadline) { throw 'Daily cost ledger is busy' }
-                Start-Sleep -Milliseconds 10
+                # Retry only ERROR_LOCK_VIOLATION, preserving other I/O failures.
+                if (($_.Exception.GetBaseException().HResult -band 0xFFFF) -ne 33) { throw }
+                if ($lockWait.ElapsedMilliseconds -ge 2000) { throw 'Daily cost ledger is busy' }
+                [Threading.Thread]::Sleep(10)
             }
         }
         function Write-CostFile([string]$path, [byte[]]$content) {
@@ -51,7 +54,10 @@ if (-not $Diagnostic) {
         $json = @{ date = $today; sessions = $sessions; baseline = $baseline } | ConvertTo-Json -Depth 5
         Write-CostFile $ledgerPath ([Text.Encoding]::UTF8.GetBytes($json))
         $todayCostTxt = if ($sessions.Count -gt 0) { '$' + $total.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture) + ' today' } else { '-- today' }
-    } finally { $lock.Dispose() }
+    } finally {
+        try { if ($ledgerLocked) { $lock.Unlock(0, 1) } }
+        finally { $lock.Dispose() }
+    }
 }
 `
 

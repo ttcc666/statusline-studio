@@ -278,6 +278,214 @@ async applyProvider(cli: Cli, id: number) : Promise<Result<null, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async readControlCenter(scope: string | null) : Promise<Result<ControlStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_control_center", { scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async readControlScopes() : Promise<Result<ControlScopes, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_control_scopes") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async addControlProject() : Promise<Result<ControlProject | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_control_project") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async removeControlProject(id: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_control_project", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async readMarketSources() : Promise<Result<GithubSource[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_market_sources") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async saveMarketSource(source: GithubSource, remove: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_market_source", { source, remove }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async searchMarketplace(request: MarketSearch) : Promise<Result<MarketPage, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("search_marketplace", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async readMarketDetail(reference: MarketReference) : Promise<Result<MarketDetail, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_market_detail", { reference }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async checkControlSkillUpdate(id: string, revision: number) : Promise<Result<SkillUpdate | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("check_control_skill_update", { id, revision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async updateControlSkill(id: string, revision: number, version: string, downloadId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("update_control_skill", { id, revision, version, downloadId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async installMarketResource(request: MarketInstall, scope: string | null) : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("install_market_resource", { request, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async cancelMarketDownload(id: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cancel_market_download", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async inspectControlClients() : Promise<Result<ClientVersion[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("inspect_control_clients") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async saveControlMcp(request: SaveMcp, scope: string | null) : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_control_mcp", { request, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editControlMcp(id: string) : Promise<Result<McpEditor, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("edit_control_mcp", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async setControlTargets(id: string, revision: number, targets: Cli[], scope: string | null) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_control_targets", { id, revision, targets, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async deleteControlResource(id: string, revision: number) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_control_resource", { id, revision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async importControlExisting(cli: Cli, kind: ResourceKind, name: string, scope: string | null) : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("import_control_existing", { cli, kind, name, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async importControlSkill(id: string | null, revision: number | null, targets: Cli[], scope: string | null) : Promise<Result<string | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("import_control_skill", { id, revision, targets, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async planControlSync(scope: string | null) : Promise<Result<ControlPlan, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("plan_control_sync", { scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async planControlRestore(scope: string | null) : Promise<Result<ControlPlan, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("plan_control_restore", { scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async applyControlPlan(id: number, scope: string | null) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("apply_control_plan", { id, scope }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async readPluginCenter(cli: Cli, operationId: string) : Promise<Result<PluginInventory, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_plugin_center", { cli, operationId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async previewPluginAction(request: PluginRequest) : Promise<Result<PluginPlan, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("preview_plugin_action", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async applyPluginAction(id: number, operationId: string) : Promise<Result<PluginOutcome, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("apply_plugin_action", { id, operationId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async cancelPluginOperation(operationId: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cancel_plugin_operation", { operationId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -313,15 +521,41 @@ export type Change = { path: string; key: string; before: string | null; after: 
 export type ClaudeTitleMode = "native" | "osc" | "disabled" | "unmanaged"
 export type Cli = "agy" | "claude" | "codex"
 export type CliStatus = { configPath: string; mode: Mode | null; provider: string | null; configError: string | null; draft: string | null; backupPath: string | null }
+export type ClientVersion = { cli: Cli; version: string | null; error: string | null }
+export type ControlChange = { cli: Cli; name: string; kind: ResourceKind; path: string; action: string; files: number }
+export type ControlPlan = { id: number; project: ControlProject | null; changes: ControlChange[]; restoring: boolean; plaintextCredentials: boolean }
+export type ControlProject = { id: string; name: string; path: string }
+export type ControlScopes = { projects: ControlProject[]; recoveryScopes: (string | null)[] }
+export type ControlStatus = { resources: ResourceSummary[]; existing: ExistingResource[]; targets: TargetStatus[]; canRestore: boolean; recoveryPending: boolean }
 export type DeployRequest = { cli: Cli; mode: Mode; script: string | null; titleScript: string | null; agyTitleMode: AgyTitleMode | null; claudeTitleMode: ClaudeTitleMode | null; terminalTitleFromRename: boolean | null; terminalProgressBarEnabled: boolean | null; statusFields: string[]; useColors: boolean; titleFields: string[] | null; oscTitle: boolean; padding: number; refreshInterval: number; hideVimIndicator: boolean; agyEnabled: boolean | null; agyStack: boolean | null; agyPadding: number | null }
 export type DeploymentPlan = { id: number; changes: Change[] }
 export type DiagnosticCheck = { name: string; status: string; detail: string }
 export type DiagnosticOutput = { stdout: string; stderr: string; success: boolean }
+export type ExistingResource = { cli: Cli; name: string; kind: ResourceKind; path: string; managed: boolean; problem: string | null }
+export type GithubSource = { repository: string; reference: string; path: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
 export type KeyChange = { type: "keep" } | { type: "clear" } | { type: "replace"; value: string }
 export type ListProviderModels = { cli: Cli; id: string | null; revision: number | null; baseUrl: string; auth: ProviderAuth; key: KeyChange }
+export type MarketChoice = { id: string; label: string; config: McpConfig | null; fields: MarketField[]; problem: string | null }
+export type MarketDetail = { entry: MarketEntry; choices: MarketChoice[]; candidates: MarketEntry[]; skill: SkillPreview | null }
+export type MarketEntry = { id: string; name: string; description: string; url: string; version: string; installs: number | null; reference: MarketReference | null; problem: string | null }
+export type MarketField = { key: string; label: string; description: string; required: boolean; secret: boolean; defaultValue: string; choices: string[] }
+export type MarketInstall = { reference: MarketReference; discoveryId: string; name: string; targets: Cli[]; choice: string; values: Partial<{ [key in string]: string }>; oauth: boolean; downloadId: string }
+export type MarketPage = { entries: MarketEntry[]; nextCursor: string | null }
+export type MarketReference = { type: "registry"; name: string; version: string } | { type: "github"; source: GithubSource } | { type: "skills_sh"; repository: string; skill: string }
+export type MarketSearch = { type: "registry"; query: string; cursor: string | null } | { type: "skills_sh"; query: string } | { type: "github"; source: GithubSource; query: string }
+export type McpConfig = { transport: McpTransport; command: string; args: string[]; url: string; oauth: boolean }
+export type McpEditor = { config: McpConfig; envNames: string[]; headerNames: string[] }
+export type McpTransport = "stdio" | "http"
 export type Mode = "shell" | "native" | "mcp" | "title_only"
 export type ModelDiscoveryError = { type: "unsupported_platform" } | { type: "invalid_connection" } | { type: "invalid_key" } | { type: "missing_key" } | { type: "stale_provider" } | { type: "storage" } | { type: "network" } | { type: "timeout" } | { type: "invalid_response" } | { type: "limit_exceeded" } | { type: "http"; status: number }
+export type NativeMarketplace = { name: string; source: string; metadata: string }
+export type NativePlugin = { id: string; name: string; version: string | null; marketplace: string | null; source: string | null; scope: string | null; installed: boolean; enabled: boolean | null; components: string[]; metadata: string }
+export type PluginAction = "install" | "enable" | "disable" | "uninstall" | "update" | "add_marketplace" | "remove_marketplace" | "refresh_marketplace"
+export type PluginInventory = { cli: Cli; version: string; plugins: NativePlugin[]; marketplaces: NativeMarketplace[]; marketplacesError: string | null }
+export type PluginOutcome = { status: "completed" } | { status: "approval_required"; plan: PluginPlan }
+export type PluginPlan = { id: number; request: PluginRequest; args: string[]; approvalCommand: string | null }
+export type PluginRequest = { cli: Cli; action: PluginAction; target: string }
 export type ProviderAuth = "bearer" | "api_key"
 export type ProviderChange = { path: string; fields: string[] }
 export type ProviderConfig = { name: string; baseUrl: string; model: string; auth: ProviderAuth; opusModel: string; sonnetModel: string; haikuModel: string }
@@ -353,8 +587,16 @@ export type RecoveryError =
  * JSON serialization/deserialization error
  */
 { type: "ParseError"; message: string }
+export type ResourceKind = "mcp" | "skill"
+export type ResourceOrigin = { id: string; discoveryId: string; url: string; version: string }
+export type ResourceSummary = { id: string; name: string; kind: ResourceKind; revision: number; targets: Cli[]; source: string | null; origin: ResourceOrigin | null; files: number; oauth: boolean; statuses: ResourceTargetStatus[] }
+export type ResourceTargetStatus = { cli: Cli; state: string }
+export type SaveMcp = { id: string | null; revision: number | null; name: string; targets: Cli[]; config: McpConfig; env: Partial<{ [key in string]: string }> | null; headers: Partial<{ [key in string]: string }> | null }
 export type SaveProvider = { cli: Cli; id: string | null; revision: number | null; config: ProviderConfig; key: KeyChange }
+export type SkillPreview = { content: string; files: string[]; bytes: number }
+export type SkillUpdate = { detail: MarketDetail; currentContent: string; added: string[]; removed: string[] }
 export type SwitchProvider = { cli: Cli; id: string | null }
+export type TargetStatus = { cli: Cli; mcpPath: string; skillsPath: string; error: string | null }
 
 /** tauri-specta globals **/
 
