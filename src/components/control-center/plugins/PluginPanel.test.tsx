@@ -92,8 +92,7 @@ afterEach(() => {
 async function choose(cli: 'Claude Code' | 'Codex CLI') {
   const user = userEvent.setup()
   await screen.findByText('Tools')
-  await user.click(screen.getByRole('combobox', { name: 'Plugin client' }))
-  await user.click(screen.getByRole('option', { name: cli }))
+  await user.click(screen.getByRole('radio', { name: cli }))
   await screen.findByText(
     cli === 'Claude Code' ? 'claude fixture-1' : 'codex fixture-1'
   )
@@ -101,6 +100,31 @@ async function choose(cli: 'Claude Code' | 'Codex CLI') {
 }
 
 describe('Native plugin center', () => {
+  it('keeps_one_client_selected_resets_search_and_refreshes_only_that_inventory', async () => {
+    const user = userEvent.setup()
+    render(<PluginPanel onBusyChange={lock} />)
+    await screen.findByText('Tools')
+    await user.click(screen.getByRole('radio', { name: 'Antigravity CLI' }))
+    expect(screen.getByRole('radio', { name: 'Antigravity CLI' })).toBeChecked()
+    await user.type(screen.getByRole('searchbox'), 'missing')
+    expect(screen.queryByText('Tools')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Claude Code' }))
+    expect(await screen.findByText('claude fixture-1')).toBeInTheDocument()
+    expect(screen.getByRole('searchbox')).toHaveValue('')
+    expect(screen.getByText('Tools')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Refresh' })).toHaveLength(1)
+    vi.mocked(pluginActions.read).mockClear()
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() =>
+      expect(pluginActions.read).toHaveBeenCalledExactlyOnceWith(
+        'claude',
+        expect.any(String)
+      )
+    )
+    expect(pluginActions.preview).not.toHaveBeenCalled()
+    expect(pluginActions.apply).not.toHaveBeenCalled()
+  })
+
   it('paginates_large_native_lists_and_resets_the_page_after_filtering', async () => {
     const inventory = fixture('agy')
     const template = fixture('agy').plugins.find(plugin => plugin.installed)

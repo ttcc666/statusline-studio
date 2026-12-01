@@ -10,8 +10,10 @@ import {
   type MarketInstall,
 } from '@/lib/tauri-bindings'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 
 export const controlActions = {
+  copyText: writeText,
   addProject: async () => unwrapResult(await commands.addControlProject()),
   removeProject: async (id: string) =>
     unwrapResult(await commands.removeControlProject(id)),

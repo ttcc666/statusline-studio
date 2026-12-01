@@ -99,6 +99,44 @@
   scroll-padding-block-start: 3rem;
 }
 
+.provider-workspace {
+  container-type: inline-size;
+  container-name: providers;
+}
+
+.provider-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.provider-list {
+  max-height: 20rem;
+}
+
+@container providers (min-width: 720px) {
+  .provider-body {
+    overflow: hidden;
+  }
+
+  .provider-layout {
+    grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
+  }
+
+  .provider-list {
+    max-height: none;
+    flex: 1;
+    scrollbar-gutter: stable;
+  }
+
+  .provider-detail {
+    overflow-y: auto;
+    border-inline-start: 1px solid var(--border);
+    padding-inline-start: 1.5rem;
+    scrollbar-gutter: stable;
+  }
+}
+
 .studio-module-columns .studio-module-row,
 .studio-module-columns .studio-module-header {
   display: grid;

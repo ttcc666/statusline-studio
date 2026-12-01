@@ -11,6 +11,8 @@ interface UIState {
   rightSidebarVisible: boolean
   commandPaletteOpen: boolean
   preferencesOpen: boolean
+  aboutOpen: boolean
+  setAboutOpen: (open: boolean) => void
   lastQuickPaneEntry: string | null
 
   toggleLeftSidebar: () => void
@@ -38,6 +40,8 @@ export const useUIStore = create<UIState>()(
       rightSidebarVisible: true,
       commandPaletteOpen: false,
       preferencesOpen: false,
+      aboutOpen: false,
+      setAboutOpen: open => set({ aboutOpen: open }, undefined, 'setAboutOpen'),
       lastQuickPaneEntry: null,
 
       toggleLeftSidebar: () =>

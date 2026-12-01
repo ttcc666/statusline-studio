@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Eye, EyeOff, Save, Download, LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Label } from '@/components/ui/label'
 import { saveProvider } from '@/lib/commands/provider-commands'
 import {
@@ -186,7 +188,7 @@ export function ProviderEditor({
     <form
       aria-labelledby={`${id}-title`}
       onSubmit={event => void submit(event)}
-      className="space-y-5 rounded-xl border bg-card p-5"
+      className="space-y-5"
     >
       <div>
         <h2 id={`${id}-title`} className="font-semibold">
@@ -300,24 +302,28 @@ export function ProviderEditor({
                 />
               </span>
             </legend>
-            <div className="flex flex-wrap gap-4">
+            <RadioGroup
+              name="auth"
+              value={config.auth}
+              aria-label={t('providers.authentication')}
+              className="flex flex-wrap gap-4"
+              onValueChange={auth => {
+                setSaved(false)
+                invalidateModels()
+                setConfig({ ...config, auth: auth as ProviderConfig['auth'] })
+              }}
+            >
               {(['bearer', 'api_key'] as const).map(auth => (
-                <label key={auth} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="auth"
-                    value={auth}
-                    checked={config.auth === auth}
-                    onChange={() => {
-                      setSaved(false)
-                      invalidateModels()
-                      setConfig({ ...config, auth })
-                    }}
-                  />
+                <Label
+                  key={auth}
+                  htmlFor={`${id}-${auth}`}
+                  className="flex items-center gap-2"
+                >
+                  <RadioGroupItem id={`${id}-${auth}`} value={auth} />
                   {t(`providers.auth.${auth}`)}
-                </label>
+                </Label>
               ))}
-            </div>
+            </RadioGroup>
           </fieldset>
         )}
         <div className="space-y-1.5">
@@ -367,20 +373,23 @@ export function ProviderEditor({
           </p>
           {provider?.hasKey && (
             <div className="flex items-center gap-1 pt-2">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+              <Label
+                htmlFor={`${id}-clear-key`}
+                className="flex items-center gap-2"
+              >
+                <Checkbox
+                  id={`${id}-clear-key`}
                   name="clearKey"
                   checked={clearKey}
-                  onChange={event => {
-                    setClearKey(event.target.checked)
+                  onCheckedChange={checked => {
+                    setClearKey(checked === true)
                     invalidateModels()
                     setKey('')
                     setSaved(false)
                   }}
                 />
                 {t('providers.clearKey')}
-              </label>
+              </Label>
               <ProviderFieldHelp
                 label={t('providers.clearKey')}
                 description={t('providers.help.clearKey.description')}

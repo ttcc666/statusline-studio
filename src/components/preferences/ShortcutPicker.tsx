@@ -227,13 +227,9 @@ export function ShortcutPicker({
       </Button>
 
       {!isDefault && !disabled && (
-        <button
-          type="button"
-          onClick={handleReset}
-          className="text-muted-foreground hover:text-foreground text-xs underline"
-        >
+        <Button type="button" onClick={handleReset} variant="link" size="sm">
           {t('common.reset')}
-        </button>
+        </Button>
       )}
     </div>
   )

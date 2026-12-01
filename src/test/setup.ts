@@ -1,5 +1,15 @@
 import '@testing-library/jest-dom'
 import { vi } from 'vitest'
+vi.stubGlobal('__APP_VERSION__', '0.1.0')
+
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe = vi.fn()
+    unobserve = vi.fn()
+    disconnect = vi.fn()
+  }
+)
 
 // Mock matchMedia for tests
 Object.defineProperty(window, 'matchMedia', {
@@ -50,6 +60,7 @@ vi.mock('@/lib/tauri-bindings', () => ({
         backupPath: null,
       },
     }),
+    saveStatuslineDraft: vi.fn(),
     diagnoseStatusline: vi.fn(),
     runStatuslineDiagnostic: vi.fn(),
     captureStatusline: vi.fn(),

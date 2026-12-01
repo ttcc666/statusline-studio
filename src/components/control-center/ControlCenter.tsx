@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  FolderCog,
   Monitor,
   Plug,
   Puzzle,
@@ -25,6 +27,13 @@ import {
 } from '@/components/ui/select'
 import { Field, FieldLabel } from '@/components/ui/field'
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
   controlCenterQuery,
   controlScopesQuery,
 } from '@/services/control-center'
@@ -44,6 +53,7 @@ import { ClientPanel } from './ClientPanel'
 import { SyncPanel } from './SyncPanel'
 import { SkillUpdateDialog } from './SkillUpdateDialog'
 import { PluginPanel } from './plugins/PluginPanel'
+import { CopyControlValue } from './CopyControlValue'
 
 export function ControlCenter() {
   const [scope, setScope] = useState<string | null>(null)
@@ -105,6 +115,10 @@ function ControlWorkspace({
         item => item.state !== 'inactive' && item.state !== 'deployed'
       )
     ) ?? []
+  const scopeLocked =
+    busy || marketOpen || !!editor || !!updating || !!plan || !!removing
+  const review = () =>
+    void act(async () => setPlan(await controlActions.review(scope)))
 
   async function act(action: () => Promise<void>) {
     setBusy(true)
@@ -140,37 +154,29 @@ function ControlWorkspace({
   return (
     <ControlScopeLockContext value={setMarketOpen}>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 flex-col gap-4 border-b bg-card px-6 py-4">
+        <header className="flex shrink-0 flex-col gap-2 border-b bg-card px-6 py-3">
           <div className="flex items-center justify-between gap-4">
             <div className="flex flex-col gap-1">
               <h1 className="text-lg font-semibold">{t('control.title')}</h1>
-              <p className="text-sm text-muted-foreground">
-                {t('control.subtitle')}
-              </p>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || pluginLocked}
-              onClick={() =>
-                void act(
-                  section === 'plugins'
-                    ? async () => {
-                        await queryClient.invalidateQueries({
-                          queryKey: ['plugins'],
-                        })
-                      }
-                    : refresh
-                )
-              }
-            >
-              <RefreshCw />
-              {t('control.refresh')}
-            </Button>
+            {section !== 'plugins' && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={scopeLocked}
+                onClick={() => void act(refresh)}
+              >
+                <RefreshCw />
+                {t('control.refresh')}
+              </Button>
+            )}
           </div>
           {section !== 'plugins' && (
-            <div className="flex flex-wrap items-end gap-3">
-              <Field className="min-w-56 flex-1">
+            <div className="flex flex-wrap items-center gap-3">
+              <Field
+                orientation="horizontal"
+                className="min-w-56 flex-1 [&>[data-slot=field-label]]:flex-none"
+              >
                 <FieldLabel htmlFor="control-scope">
                   {t('project.scope')}
                 </FieldLabel>
@@ -179,16 +185,9 @@ function ControlWorkspace({
                   onValueChange={value =>
                     onScopeChange(value === 'global' ? null : value)
                   }
-                  disabled={
-                    busy ||
-                    marketOpen ||
-                    !!editor ||
-                    !!updating ||
-                    !!plan ||
-                    !!removing
-                  }
+                  disabled={scopeLocked}
                 >
-                  <SelectTrigger id="control-scope" className="w-full">
+                  <SelectTrigger id="control-scope" className="min-w-0 flex-1">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -205,41 +204,74 @@ function ControlWorkspace({
                   </SelectContent>
                 </Select>
               </Field>
-              <Button
-                variant="outline"
-                disabled={locked}
-                onClick={() =>
-                  void act(async () => {
-                    const added = await controlActions.addProject()
-                    await refresh()
-                    if (added) onScopeChange(added.id)
-                  })
-                }
-              >
-                {t('project.add')}
-              </Button>
-              {scope && (
-                <Button
-                  variant="ghost"
-                  disabled={locked}
-                  onClick={() =>
-                    void act(async () => {
-                      await controlActions.removeProject(scope)
-                      await refresh()
-                      onScopeChange(null)
-                    })
-                  }
-                >
-                  {t('project.remove')}
-                </Button>
-              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={locked || scopeLocked}
+                  >
+                    <FolderCog data-icon="inline-start" />
+                    {t('project.manage')}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        void act(async () => {
+                          const added = await controlActions.addProject()
+                          await refresh()
+                          if (added) onScopeChange(added.id)
+                        })
+                      }
+                    >
+                      {t('project.add')}
+                    </DropdownMenuItem>
+                    {scope && (
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          void act(async () => {
+                            await controlActions.removeProject(scope)
+                            await refresh()
+                            onScopeChange(null)
+                          })
+                        }
+                      >
+                        {t('project.remove')}
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           )}
           {section !== 'plugins' && (
-            <p className="text-xs text-muted-foreground break-all">
-              {project?.path ?? t('project.globalHelp')}{' '}
-              {scope && t('project.activation')}
-            </p>
+            <details className="group/scope min-w-0">
+              <Button asChild variant="ghost" size="sm">
+                <summary className="list-none [&::-webkit-details-marker]:hidden">
+                  <ChevronDown
+                    data-icon="inline-start"
+                    className="group-open/scope:rotate-180"
+                  />
+                  {t(scope ? 'project.currentOnly' : 'project.globalSummary')}
+                </summary>
+              </Button>
+              <div className="flex flex-col gap-2 pt-2 text-sm text-muted-foreground">
+                {project && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code dir="ltr" className="break-all select-text">
+                      {project.path}
+                    </code>
+                    <CopyControlValue
+                      value={project.path}
+                      label={t('control.copyPath')}
+                    />
+                  </div>
+                )}
+                <p>{t(scope ? 'project.activation' : 'project.globalHelp')}</p>
+              </div>
+            </details>
           )}
         </header>
         <Tabs
@@ -290,215 +322,240 @@ function ControlWorkspace({
               {t('control.navigationHelp')}
             </p>
           </aside>
-          <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
-              <TabsContent
-                value="plugins"
-                className="data-[state=inactive]:hidden"
-              >
-                <PluginPanel onBusyChange={setPluginLocked} />
-              </TabsContent>
-              {!windows && (
-                <Alert variant="destructive">
-                  <TriangleAlert />
-                  <AlertDescription>{t('studio.windowsOnly')}</AlertDescription>
-                </Alert>
-              )}
-              {section !== 'plugins' && status.isPending && (
-                <div role="status" className="flex flex-col gap-4">
-                  <span className="text-sm text-muted-foreground">
-                    {t('control.loading')}
-                  </span>
-                  <Skeleton className="h-16 w-full" />
-                  <Skeleton className="h-40 w-full" />
-                </div>
-              )}
-              {section !== 'plugins' &&
-                (scopes.error ||
-                  status.error ||
-                  (error && !plan && !removing)) && (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <div className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
+                <TabsContent
+                  value="plugins"
+                  className="data-[state=inactive]:hidden"
+                >
+                  <PluginPanel onBusyChange={setPluginLocked} />
+                </TabsContent>
+                {!windows && (
                   <Alert variant="destructive">
                     <TriangleAlert />
                     <AlertDescription>
-                      {String(scopes.error ?? status.error ?? error)}
+                      {t('studio.windowsOnly')}
                     </AlertDescription>
                   </Alert>
                 )}
-              {section !== 'plugins' &&
-                recoveryScopes.some(item => item !== scope) && (
+                {section !== 'plugins' && status.isPending && (
+                  <div role="status" className="flex flex-col gap-4">
+                    <span className="text-sm text-muted-foreground">
+                      {t('control.loading')}
+                    </span>
+                    <Skeleton className="h-16 w-full" />
+                    <Skeleton className="h-40 w-full" />
+                  </div>
+                )}
+                {section !== 'plugins' &&
+                  (scopes.error ||
+                    status.error ||
+                    (error && !plan && !removing)) && (
+                    <Alert variant="destructive">
+                      <TriangleAlert />
+                      <AlertDescription>
+                        {String(scopes.error ?? status.error ?? error)}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                {section !== 'plugins' &&
+                  recoveryScopes.some(item => item !== scope) && (
+                    <Alert>
+                      <AlertDescription className="flex flex-col gap-2">
+                        {t('project.recovery')}
+                        {recoveryScopes
+                          .filter(item => item !== scope)
+                          .map(item => (
+                            <Button
+                              key={item ?? 'global'}
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => onScopeChange(item)}
+                            >
+                              {item === null
+                                ? t('project.global')
+                                : scopes.data?.projects.find(p => p.id === item)
+                                    ?.name}
+                            </Button>
+                          ))}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                {section !== 'plugins' && message && (
+                  <Alert role="status">
+                    <CheckCircle2 />
+                    <AlertDescription>{message}</AlertDescription>
+                  </Alert>
+                )}
+                {section !== 'plugins' && data?.recoveryPending && (
                   <Alert>
-                    <AlertDescription className="flex flex-col gap-2">
-                      {t('project.recovery')}
-                      {recoveryScopes
-                        .filter(item => item !== scope)
-                        .map(item => (
-                          <Button
-                            key={item ?? 'global'}
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => onScopeChange(item)}
-                          >
-                            {item === null
-                              ? t('project.global')
-                              : scopes.data?.projects.find(p => p.id === item)
-                                  ?.name}
-                          </Button>
-                        ))}
+                    <TriangleAlert />
+                    <AlertDescription className="flex flex-col items-start gap-2">
+                      {t('control.recoveryHelp')}
+                      {section !== 'sync' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSection('sync')}
+                        >
+                          {t('control.goSync')}
+                        </Button>
+                      )}
                     </AlertDescription>
                   </Alert>
                 )}
-              {section !== 'plugins' && message && (
-                <Alert role="status">
-                  <CheckCircle2 />
-                  <AlertDescription>{message}</AlertDescription>
-                </Alert>
-              )}
-              {section !== 'plugins' && data?.recoveryPending && (
-                <Alert>
-                  <TriangleAlert />
-                  <AlertDescription className="flex flex-col items-start gap-2">
-                    {t('control.recoveryHelp')}
-                    {section !== 'sync' && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setSection('sync')}
+                {data && (
+                  <>
+                    {(['mcp', 'skill'] as const).map(kind => (
+                      <TabsContent
+                        key={kind}
+                        value={kind}
+                        className="data-[state=inactive]:hidden"
                       >
-                        {t('control.goSync')}
-                      </Button>
-                    )}
-                  </AlertDescription>
-                </Alert>
-              )}
-              {data && (
-                <>
-                  {(['mcp', 'skill'] as const).map(kind => (
-                    <TabsContent
-                      key={kind}
-                      value={kind}
-                      className="data-[state=inactive]:hidden"
-                    >
-                      <ResourcePanel
-                        kind={kind}
-                        onSync={() => setSection('sync')}
-                        data={data}
-                        locked={locked}
-                        onAdd={() => {
-                          if (kind === 'mcp') {
-                            setEditor({})
-                            setError('')
-                          } else
+                        <ResourcePanel
+                          kind={kind}
+                          onSync={() => setSection('sync')}
+                          data={data}
+                          locked={locked}
+                          onAdd={() => {
+                            if (kind === 'mcp') {
+                              setEditor({})
+                              setError('')
+                            } else
+                              void act(async () => {
+                                const imported =
+                                  await controlActions.importSkill(
+                                    null,
+                                    null,
+                                    CLIS,
+                                    scope
+                                  )
+                                if (imported) {
+                                  await refresh()
+                                  setMessage(t('control.saved'))
+                                }
+                              })
+                          }}
+                          onEdit={resource =>
                             void act(async () => {
-                              const imported = await controlActions.importSkill(
-                                null,
-                                null,
-                                CLIS,
-                                scope
-                              )
-                              if (imported) {
-                                await refresh()
-                                setMessage(t('control.saved'))
+                              if (resource.kind === 'mcp')
+                                setEditor({
+                                  resource,
+                                  detail: await controlActions.edit(
+                                    resource.id
+                                  ),
+                                })
+                              else if (
+                                resource.origin?.id.startsWith('github:')
+                              ) {
+                                setUpdating(resource)
+                              } else {
+                                const imported =
+                                  await controlActions.importSkill(
+                                    resource.id,
+                                    resource.revision,
+                                    resource.targets,
+                                    scope
+                                  )
+                                if (imported) {
+                                  await refresh()
+                                  setMessage(t('control.saved'))
+                                }
                               }
                             })
-                        }}
-                        onEdit={resource =>
-                          void act(async () => {
-                            if (resource.kind === 'mcp')
-                              setEditor({
-                                resource,
-                                detail: await controlActions.edit(resource.id),
-                              })
-                            else if (
-                              resource.origin?.id.startsWith('github:')
-                            ) {
-                              setUpdating(resource)
-                            } else {
-                              const imported = await controlActions.importSkill(
+                          }
+                          onRemove={resource => {
+                            setRemoving(resource)
+                            setError('')
+                          }}
+                          onTargets={(resource, targets) =>
+                            void act(async () => {
+                              await controlActions.targets(
                                 resource.id,
                                 resource.revision,
-                                resource.targets,
+                                targets,
                                 scope
                               )
-                              if (imported) {
-                                await refresh()
-                                setMessage(t('control.saved'))
-                              }
-                            }
-                          })
-                        }
-                        onRemove={resource => {
-                          setRemoving(resource)
-                          setError('')
-                        }}
-                        onTargets={(resource, targets) =>
-                          void act(async () => {
-                            await controlActions.targets(
-                              resource.id,
-                              resource.revision,
-                              targets,
-                              scope
-                            )
-                            await refresh()
-                          })
-                        }
-                        onImport={item =>
-                          void act(async () => {
-                            await controlActions.importExisting(
-                              item.cli,
-                              item.kind,
-                              item.name,
-                              scope
-                            )
-                            await refresh()
-                            setMessage(t('control.saved'))
-                          })
+                              await refresh()
+                            })
+                          }
+                          onImport={item =>
+                            void act(async () => {
+                              await controlActions.importExisting(
+                                item.cli,
+                                item.kind,
+                                item.name,
+                                scope
+                              )
+                              await refresh()
+                              setMessage(t('control.saved'))
+                            })
+                          }
+                        />
+                      </TabsContent>
+                    ))}
+                    <TabsContent
+                      value="clients"
+                      className="data-[state=inactive]:hidden"
+                    >
+                      <ClientPanel
+                        targets={data.targets}
+                        versions={versions}
+                        disabled={busy || !windows}
+                        onDetect={() =>
+                          void act(async () =>
+                            setVersions(await controlActions.clients())
+                          )
                         }
                       />
                     </TabsContent>
-                  ))}
-                  <TabsContent
-                    value="clients"
-                    className="data-[state=inactive]:hidden"
-                  >
-                    <ClientPanel
-                      targets={data.targets}
-                      versions={versions}
-                      disabled={busy || !windows}
-                      onDetect={() =>
-                        void act(async () =>
-                          setVersions(await controlActions.clients())
-                        )
-                      }
-                    />
-                  </TabsContent>
-                  <TabsContent
-                    value="sync"
-                    className="data-[state=inactive]:hidden"
-                  >
-                    <SyncPanel
-                      pending={pending}
-                      data={data}
-                      locked={locked}
-                      restoreDisabled={
-                        busy ||
-                        !windows ||
-                        (!data.canRestore && !data.recoveryPending)
-                      }
-                      onReview={() =>
-                        void act(async () =>
-                          setPlan(await controlActions.review(scope))
-                        )
-                      }
-                      onRestore={() =>
-                        void act(async () =>
-                          setPlan(await controlActions.restore(scope))
-                        )
-                      }
-                    />
-                  </TabsContent>
-                </>
-              )}
+                    <TabsContent
+                      value="sync"
+                      className="data-[state=inactive]:hidden"
+                    >
+                      <SyncPanel
+                        pending={pending}
+                        data={data}
+                        locked={locked}
+                        restoreDisabled={
+                          busy ||
+                          !windows ||
+                          (!data.canRestore && !data.recoveryPending)
+                        }
+                        onReview={review}
+                        onRestore={() =>
+                          void act(async () =>
+                            setPlan(await controlActions.restore(scope))
+                          )
+                        }
+                      />
+                    </TabsContent>
+                  </>
+                )}
+              </div>
             </div>
+            {(section === 'mcp' || section === 'skill') &&
+              pending.length > 0 && (
+                <footer className="shrink-0 border-t bg-card px-6 py-3">
+                  <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <p className="text-sm font-medium">
+                        {t('control.pendingTitle', { count: pending.length })}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {t('control.reviewScope', {
+                          scope: project?.name ?? t('project.global'),
+                        })}
+                      </p>
+                    </div>
+                    <Button disabled={locked || scopeLocked} onClick={review}>
+                      <RefreshCw data-icon="inline-start" />
+                      {t('control.review')}
+                    </Button>
+                  </div>
+                </footer>
+              )}
           </div>
         </Tabs>
         {editor && (

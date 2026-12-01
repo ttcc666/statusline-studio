@@ -1,8 +1,14 @@
-import { useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import {
+  replaceEqualDeep,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
   FileCode2,
+  ChevronDown,
   RotateCcw,
   Save,
   Terminal,
@@ -43,6 +49,7 @@ import {
   cliNames,
   defaultDraft,
   generateOutput,
+  readDraft,
   titlePreset,
   type Draft,
 } from '@/lib/statusline/model'
@@ -84,6 +91,29 @@ function Workbench({
   const options = statuslineQuery(cli)
   const status = useQuery(options)
   const draft = unsaved ?? status.data?.draft ?? defaultDraft(cli)
+  const dirty =
+    !!unsaved &&
+    !!status.data &&
+    replaceEqualDeep(
+      status.data.draft,
+      status.data.hasSavedDraft
+        ? readDraft(cli, JSON.stringify(unsaved))
+        : unsaved
+    ) !== status.data.draft
+  const workspace = useRef<HTMLElement>(null)
+  const [compact, setCompact] = useState(false)
+  const [sourcePreference, setSourcePreference] = useState(() =>
+    localStorage.getItem('studio.sourceExpanded')
+  )
+  const sourceExpanded =
+    sourcePreference === null ? !compact : sourcePreference === 'true'
+  useEffect(() => {
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) setCompact(entry.contentRect.width < 900)
+    })
+    if (workspace.current) observer.observe(workspace.current)
+    return () => observer.disconnect()
+  }, [])
   const configPath = status.data?.configPath
   const { request, sources } = generateOutput(cli, draft, configPath)
   const [realPreview, setRealPreview] = useState<{
@@ -117,12 +147,14 @@ function Workbench({
     onError: showError,
   })
   const inspect = useMutation({
-    mutationFn: reviewStatusline,
+    mutationFn: ({ payload }: { payload: DeployRequest; draft: Draft }) =>
+      reviewStatusline(payload),
     onSuccess: result => setPlan(result),
     onError: showError,
   })
   const apply = useMutation({
     mutationFn: applyStatusline,
+    onSettled: () => inspect.reset(),
     onSuccess: async () => {
       setPlan(null)
       await refresh()
@@ -136,6 +168,7 @@ function Workbench({
   })
   const rollback = useMutation({
     mutationFn: () => restoreStatusline(cli),
+    onMutate: () => inspect.reset(),
     onSuccess: async () => {
       setConfirmRestore(false)
       await refresh()
@@ -158,7 +191,8 @@ function Workbench({
     payload: DeployRequest
   ) => {
     lastAction.current = target
-    inspect.mutate(payload)
+    setPlan(null)
+    inspect.mutate({ payload, draft })
   }
 
   function focusAction(event: Event) {
@@ -169,17 +203,41 @@ function Workbench({
   }
 
   return (
-    <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+    <main
+      ref={workspace}
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
+    >
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b bg-card px-5 py-4">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-lg font-semibold tracking-tight">
               {cliNames[cli]}
             </h1>
             {status.isSuccess && (
-              <Badge variant="secondary">{statusLabel}</Badge>
+              <>
+                <Badge variant="secondary">{statusLabel}</Badge>
+                <span role="status" className="text-xs text-muted-foreground">
+                  {t(
+                    dirty
+                      ? 'studio.draftDirty'
+                      : status.data.hasSavedDraft
+                        ? 'studio.saved'
+                        : 'studio.draftNew'
+                  )}
+                </span>
+              </>
             )}
           </div>
+          {inspect.isSuccess && inspect.variables.draft === draft && (
+            <p role="status" className="mt-1 text-xs">
+              {t(
+                inspect.variables.payload.mode === 'title_only'
+                  ? 'studio.titleReviewResult'
+                  : 'studio.reviewResult',
+                { count: inspect.data.changes.length }
+              )}
+            </p>
+          )}
           {configPath && (
             <p
               className="mt-1 truncate font-mono text-xs text-muted-foreground select-text"
@@ -250,11 +308,11 @@ function Workbench({
         </Alert>
       )}
       <ResizablePanelGroup
-        key={String(previewVisible)}
-        direction="horizontal"
+        key={String(previewVisible) + String(compact)}
+        direction={compact ? 'vertical' : 'horizontal'}
         className="min-h-0 flex-1"
       >
-        <ResizablePanel minSize={38} defaultSize={48}>
+        <ResizablePanel minSize={38} defaultSize={compact ? 60 : 55}>
           <div className="flex h-full min-h-0 flex-col p-4">
             {isCodex && (
               <div className="mb-3 flex shrink-0 flex-col gap-2 rounded-lg border bg-card px-3 py-2">
@@ -399,12 +457,15 @@ function Workbench({
         {previewVisible && (
           <>
             <ResizableHandle withHandle />
-            <ResizablePanel minSize={34} defaultSize={52}>
-              <div className="flex h-full min-h-0 flex-col gap-3 bg-card/50 p-4">
+            <ResizablePanel
+              minSize={compact ? 25 : 34}
+              defaultSize={compact ? 40 : 45}
+            >
+              <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-card/50 p-4">
                 <div className="flex shrink-0 items-center justify-between">
                   <h2 className="flex items-center gap-2 text-sm font-semibold">
                     <Terminal className="size-4" />
-                    {t(real ? 'studio.realPreview' : 'studio.preview')}
+                    {t(real ? 'studio.realPreview' : 'studio.simulatedPreview')}
                   </h2>
                   <Button
                     variant="outline"
@@ -487,26 +548,45 @@ function Workbench({
                     })}
                   </p>
                 )}
-                <h2 className="flex shrink-0 items-center gap-2 text-sm font-semibold">
-                  <FileCode2 className="size-4" />
-                  {t('studio.source')}
+                <h2 className="shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={sourceExpanded}
+                    onClick={() => {
+                      const value = String(!sourceExpanded)
+                      localStorage.setItem('studio.sourceExpanded', value)
+                      setSourcePreference(value)
+                    }}
+                  >
+                    <FileCode2 />
+                    {t('studio.source')}
+                    <ChevronDown
+                      className={sourceExpanded ? 'rotate-180' : ''}
+                    />
+                  </Button>
                 </h2>
-                <SourcePanel
-                  key={sources.map(source => source.name).join(',')}
-                  sources={sources}
-                  darkMode={
-                    theme === 'dark' ||
-                    (theme === 'system' &&
-                      window.matchMedia('(prefers-color-scheme: dark)').matches)
-                  }
-                />
+                {sourceExpanded && (
+                  <div className="flex min-h-52 flex-1 flex-col">
+                    <SourcePanel
+                      key={sources.map(source => source.name).join(',')}
+                      sources={sources}
+                      darkMode={
+                        theme === 'dark' ||
+                        (theme === 'system' &&
+                          window.matchMedia('(prefers-color-scheme: dark)')
+                            .matches)
+                      }
+                    />
+                  </div>
+                )}
               </div>
             </ResizablePanel>
           </>
         )}
       </ResizablePanelGroup>
       <AlertDialog
-        open={plan !== null}
+        open={plan !== null && inspect.variables?.draft === draft}
         onOpenChange={isOpen => {
           if (!isOpen && !apply.isPending) setPlan(null)
         }}

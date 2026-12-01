@@ -36,6 +36,8 @@ Windows MCP / Skills 中央资源库，支持全局和指定项目安装，入�
 
 控制中心复用现有 shadcn/ui：垂直 Tabs 划分 MCP、Skills、客户端、同步与恢复；资源分区内使用二级 Tabs 切换资源库、发现导入和公共市场，Item 展示资源，Checkbox / RadioGroup / Field 组织输入。客户端筛选在资源库匹配所选目标，在发现页匹配来源端；公共市场使用自己的搜索和来源选择。同步始终覆盖两个资源库的全部已选目标，与当前列表筛选无关。编辑使用 Dialog，部署/删除使用 AlertDialog；内容独立滚动，按钮固定在底部，关闭后返回触发按钮，忙碌时禁止关闭。Tabs 以边框标识选中状态，支持键盘方向键。
 
+范围工具栏使用 DropdownMenu 管理项目；完整路径和资源来源版本通过原生 details 按需展示，CopyControlValue 复用 command 层的剪贴板操作。TargetPicker 使用 Badge 与图标表达部署状态，共享目录仍成组选择；文件部署与客户端运行状态分开说明。MCP / Skills 的待核对操作条置于滚动容器之外，数量由完整 ControlStatus 计算，直接复用预检确认流程并遵守范围锁定。PluginPanel 保留自己的刷新入口和原生状态，客户端 ToggleGroup 为受控单选，不能取消当前选中项。
+
 客户端筛选使用 Select 的应用内弹层，删除说明使用 Tooltip；受管资源的删除按钮保留键盘焦点以阅读禁用原因，通过 `aria-disabled` 和操作入口共同阻止删除。MCP 表单设置 `noValidate`，提交时读取约束有效性并用 FieldError 展示必填、地址格式和 JSON 错误；错误与字段关联，焦点移到错误摘要，不使用浏览器原生校验气泡。
 
 ## 配置适配契约

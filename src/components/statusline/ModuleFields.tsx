@@ -270,6 +270,15 @@ export function ModuleFields({
         value={showAdvanced}
         onChange={setShowAdvanced}
       />
+      {!mcp && draft.presentation.adaptiveLayout && (
+        <div
+          id={`${addField}-priority-help`}
+          className="shrink-0 text-xs text-muted-foreground"
+        >
+          <p className="font-medium text-foreground">{t('studio.priority')}</p>
+          <p>{t('studio.priorityHelp')}</p>
+        </div>
+      )}
       {!draft.modules.some(visibleModule) && (
         <p className="py-6 text-center text-sm text-muted-foreground">
           {t('studio.noModules')}
@@ -320,22 +329,32 @@ export function ModuleFields({
                 onChange={value => changeModule(item.id, value)}
               />
               {!mcp && draft.presentation.adaptiveLayout && (
-                <select
-                  className="mt-1 max-w-full rounded border bg-background text-xs"
-                  aria-label={`${fieldName(item)} · ${t('studio.priority')}`}
-                  value={modulePriority(item)}
-                  onChange={event =>
+                <Select
+                  value={String(modulePriority(item))}
+                  onValueChange={value =>
                     changeModule(item.id, {
-                      priority: Number(event.target.value),
+                      priority: Number(value),
                     })
                   }
                 >
-                  {[0, 1, 2].map(priority => (
-                    <option key={priority} value={priority}>
-                      {t('studio.priority')} {priority}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    size="sm"
+                    className="mt-1 w-full min-w-0"
+                    aria-label={`${fieldName(item)} · ${t('studio.priority')}`}
+                    aria-describedby={`${addField}-priority-help`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {[0, 1, 2].map(priority => (
+                        <SelectItem key={priority} value={String(priority)}>
+                          {t(`studio.priority.${priority}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               )}
             </div>
             {mcp ? (

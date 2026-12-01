@@ -48,6 +48,9 @@ export function TitleBarLeftActions() {
  */
 export function TitleBarRightActions() {
   const { t } = useTranslation()
+  const showPreviewAction = useUIStore(
+    state => state.studioView === 'statusline'
+  )
   const rightSidebarVisible = useUIStore(state => state.rightSidebarVisible)
   const toggleRightSidebar = useUIStore(state => state.toggleRightSidebar)
   const commandContext = useCommandContext()
@@ -71,23 +74,25 @@ export function TitleBarRightActions() {
         <Settings className="h-3 w-3" />
       </Button>
 
-      <Button
-        onClick={toggleRightSidebar}
-        variant="ghost"
-        size="icon"
-        className="h-6 w-6 text-foreground/70 hover:text-foreground"
-        title={t(
-          rightSidebarVisible
-            ? 'titlebar.hideRightSidebar'
-            : 'titlebar.showRightSidebar'
-        )}
-      >
-        {rightSidebarVisible ? (
-          <PanelRightClose className="h-3 w-3" />
-        ) : (
-          <PanelRight className="h-3 w-3" />
-        )}
-      </Button>
+      {showPreviewAction && (
+        <Button
+          onClick={toggleRightSidebar}
+          variant="ghost"
+          size="icon"
+          className="h-6 w-6 text-foreground/70 hover:text-foreground"
+          title={t(
+            rightSidebarVisible
+              ? 'titlebar.hideRightSidebar'
+              : 'titlebar.showRightSidebar'
+          )}
+        >
+          {rightSidebarVisible ? (
+            <PanelRightClose className="h-3 w-3" />
+          ) : (
+            <PanelRight className="h-3 w-3" />
+          )}
+        </Button>
+      )}
     </div>
   )
 }

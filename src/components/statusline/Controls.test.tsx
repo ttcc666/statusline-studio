@@ -36,6 +36,44 @@ beforeEach(async () => {
 })
 
 describe('Workbench controls', () => {
+  it('explains retention priority and changes it with the keyboard without reordering', async () => {
+    const user = userEvent.setup()
+    const draft = defaultDraft('claude')
+    draft.presentation.adaptiveLayout = true
+    const onChange = vi.fn()
+    render(
+      <ModuleFields
+        cli="claude"
+        draft={draft}
+        native={false}
+        mcp={false}
+        onChange={onChange}
+      />
+    )
+    const picker = screen.getByRole('combobox', {
+      name: 'model.display_name · Narrow-screen retention priority',
+    })
+    expect(picker).toHaveTextContent('Normal')
+    expect(picker).toHaveAccessibleDescription(
+      /Low \(0\) hides first.*Ties hide from last to first/
+    )
+    picker.focus()
+    await user.keyboard('{Enter}')
+    const low = await screen.findByRole('option', { name: 'Low: hide first' })
+    expect(low).toBeVisible()
+    expect(
+      screen.getByRole('option', { name: 'High: keep longer' })
+    ).toBeVisible()
+    await user.keyboard('{Home}{Enter}')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      ...draft,
+      modules: draft.modules.map(item =>
+        item.id === 'modelName' ? { ...item, priority: 0 } : item
+      ),
+    })
+    await waitFor(() => expect(picker).toHaveFocus())
+  })
+
   it('maps the hidden select option back to an empty draft value', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
@@ -184,6 +222,44 @@ describe('Workbench controls', () => {
     expect(useUIStore.getState().preferencesOpen).toBe(false)
   })
 
+  it('keeps newer edits dirty when an earlier save completes', async () => {
+    useUIStore.getState().setStatuslineCli('codex')
+    const user = userEvent.setup()
+    render(<StatuslineStudio />)
+    expect(await screen.findByText('New draft')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Minimal' }))
+    let finishSave!: () => void
+    vi.mocked(commands.saveStatuslineDraft).mockImplementationOnce(
+      (_cli, draft) =>
+        new Promise(resolve => {
+          finishSave = () => {
+            vi.mocked(commands.readStatusline).mockResolvedValueOnce({
+              status: 'ok',
+              data: {
+                configPath: 'fixture',
+                mode: null,
+                provider: null,
+                configError: null,
+                backupPath: null,
+                draft,
+              },
+            })
+            resolve({ status: 'ok', data: null })
+          }
+        })
+    )
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    await user.click(screen.getByRole('button', { name: 'Detailed' }))
+    finishSave()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled()
+    )
+    expect(screen.getByText('Unsaved changes')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Minimal' }))
+    expect(screen.getByText('Draft saved')).toBeVisible()
+    expect(applyStatusline).not.toHaveBeenCalled()
+  })
+
   it('groups review changes by file and only applies after explicit confirmation', async () => {
     const user = userEvent.setup()
     const agent = vi
@@ -205,6 +281,7 @@ describe('Workbench controls', () => {
       ],
     })
     render(<StatuslineStudio />)
+    expect(await screen.findByText('New draft')).toBeVisible()
     const review = screen.getByRole('button', { name: 'Review changes' })
     await waitFor(() => expect(review).toBeEnabled())
     await user.click(review)
@@ -216,6 +293,12 @@ describe('Workbench controls', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(review).toHaveFocus())
     expect(applyStatusline).not.toHaveBeenCalled()
+    expect(screen.getByText('Last review: 2 differences')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Minimal' }))
+    expect(screen.getByText('Unsaved changes')).toBeVisible()
+    expect(
+      screen.queryByText('Last review: 2 differences')
+    ).not.toBeInTheDocument()
     await user.click(review)
     const confirmed = await screen.findByRole('alertdialog')
     await user.click(

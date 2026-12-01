@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Puzzle, RefreshCw } from 'lucide-react'
+import { Puzzle, RefreshCw, ChevronDown } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,8 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from '@/components/ui/field'
 import {
   Empty,
@@ -28,14 +30,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from '@/components/ui/item'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CLIS, cliNames } from '@/lib/statusline/model'
@@ -180,7 +175,7 @@ export function PluginPanel({
   )
 
   return (
-    <section className="flex min-w-0 flex-col gap-5">
+    <section className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-2">
           <h2 className="text-xl font-semibold">{t('plugins.title')}</h2>
@@ -201,50 +196,66 @@ export function PluginPanel({
           {t('control.refresh')}
         </Button>
       </div>
-      <Field>
-        <FieldLabel htmlFor={`${id}-client`}>{t('plugins.client')}</FieldLabel>
-        <Select
-          value={cli}
-          disabled={locked}
-          onValueChange={value => {
-            setCli(value as Cli)
-            setSearch('')
-            setPage(0)
-            setTarget('')
-            setError('')
-            setMessage('')
-            setFormError('')
-          }}
-        >
-          <SelectTrigger id={`${id}-client`} className="w-56">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              {CLIS.map(value => (
-                <SelectItem key={value} value={value}>
-                  {cliNames[value]}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-        <FieldDescription>
-          {data?.version ?? t('plugins.notRead')}
-        </FieldDescription>
-      </Field>
-      <Alert>
-        <AlertDescription>{t('plugins.scopeHelp')}</AlertDescription>
-      </Alert>
+      <FieldSet className="gap-2">
+        <FieldLegend variant="label" className="mb-0">
+          {t('plugins.client')}
+        </FieldLegend>
+        <div className="flex flex-wrap items-center gap-3">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            aria-label={t('plugins.client')}
+            value={cli}
+            disabled={locked}
+            onValueChange={value => {
+              if (value) {
+                setCli(value as Cli)
+                setSearch('')
+                setPage(0)
+                setTarget('')
+                setError('')
+                setMessage('')
+                setFormError('')
+              }
+            }}
+          >
+            {CLIS.map(value => (
+              <ToggleGroupItem key={value} value={value} className="px-3">
+                {cliNames[value]}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <span className="text-sm text-muted-foreground">
+            {data?.version ?? t('plugins.notRead')}
+          </span>
+        </div>
+      </FieldSet>
+      <div className="rounded-md border bg-card px-3 py-2">
+        <p className="text-sm text-muted-foreground">
+          {t('plugins.scopeSummary')}
+        </p>
+        <details className="group/rules">
+          <Button asChild variant="ghost" size="sm">
+            <summary className="list-none [&::-webkit-details-marker]:hidden">
+              <ChevronDown
+                data-icon="inline-start"
+                className="group-open/rules:rotate-180"
+              />
+              {t('plugins.managementRules')}
+            </summary>
+          </Button>
+          <div className="flex flex-col gap-2 pt-2 text-sm text-muted-foreground">
+            <p>{t('plugins.scopeHelp')}</p>
+            {cli === 'agy' && <p>{t('plugins.agyHelp')}</p>}
+          </div>
+        </details>
+      </div>
       {cli === 'codex' && (
         <Alert>
           <AlertDescription>
             {t('plugins.codexHelp')} <code>/plugins</code> · <code>/hooks</code>
           </AlertDescription>
         </Alert>
-      )}
-      {cli === 'agy' && (
-        <p className="text-sm text-muted-foreground">{t('plugins.agyHelp')}</p>
       )}
       {(query.error || error) && (
         <Alert variant="destructive">
@@ -332,6 +343,7 @@ export function PluginPanel({
                           role="listitem"
                           key={`${plugin.id}-${plugin.scope}-${index}`}
                           variant="outline"
+                          size="sm"
                         >
                           <ItemContent className="min-w-0">
                             <ItemTitle className="flex-wrap break-all">
@@ -430,10 +442,16 @@ export function PluginPanel({
                               {t('plugins.readOnlyScope')}
                             </p>
                           )}
-                          <details className="w-full min-w-0">
-                            <summary className="cursor-pointer text-sm">
-                              {t('plugins.details')}
-                            </summary>
+                          <details className="group/disclosure w-full min-w-0">
+                            <Button asChild variant="ghost" size="sm">
+                              <summary className="list-none [&::-webkit-details-marker]:hidden">
+                                <ChevronDown
+                                  aria-hidden="true"
+                                  className="group-open/disclosure:rotate-180"
+                                />
+                                {t('plugins.details')}
+                              </summary>
+                            </Button>
                             <pre
                               dir="ltr"
                               className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border p-3 text-xs select-text"

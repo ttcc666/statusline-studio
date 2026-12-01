@@ -5,9 +5,21 @@ import { PreferencesDialog } from '@/components/preferences/PreferencesDialog'
 import { Toaster } from 'sonner'
 import { useTheme } from '@/hooks/use-theme'
 import { useMainWindowEventListeners } from '@/hooks/useMainWindowEventListeners'
+import { useTranslation } from 'react-i18next'
+import { useUIStore } from '@/store/ui-store'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 export function MainWindow() {
   const { theme } = useTheme()
+  const { t } = useTranslation()
+  const aboutOpen = useUIStore(state => state.aboutOpen)
+  const setAboutOpen = useUIStore(state => state.setAboutOpen)
 
   // Set up global event listeners (keyboard shortcuts, etc.)
   useMainWindowEventListeners()
@@ -21,6 +33,18 @@ export function MainWindow() {
       {/* Global UI Components (hidden until triggered) */}
       <CommandPalette />
       <PreferencesDialog />
+      <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('menu.about', { appName: 'Statusline Studio' })}
+            </DialogTitle>
+            <DialogDescription>
+              Statusline Studio {__APP_VERSION__}
+            </DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
       <Toaster
         position="bottom-right"
         theme={

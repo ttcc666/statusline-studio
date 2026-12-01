@@ -120,11 +120,16 @@ export function PresentationFields({
         />
       )}
       {cli !== 'codex' ? (
-        <ToggleField
-          label={t('studio.adaptiveLayout')}
-          value={settings.adaptiveLayout}
-          onChange={adaptiveLayout => set({ adaptiveLayout })}
-        />
+        <div className="flex flex-col gap-2">
+          <ToggleField
+            label={t('studio.adaptiveLayout')}
+            value={settings.adaptiveLayout}
+            onChange={adaptiveLayout => set({ adaptiveLayout })}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t('studio.priorityHelp')}
+          </p>
+        </div>
       ) : (
         <p className="text-xs text-muted-foreground">
           {t('studio.nativeWrap')}

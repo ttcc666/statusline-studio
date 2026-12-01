@@ -2,6 +2,10 @@
 
 ## Overview
 
+业务界面的下拉使用 `Select`，认证选项使用 `RadioGroup`，布尔值使用 `Checkbox` 或 `Switch`，输入使用 `Input` / `Textarea`，确认操作使用 `AlertDialog`。不要在业务页直接添加原生 `select`、`dialog` 或浏览器 `alert()`。原生 `details` 保留折叠语义，使用 `Button asChild` 与 Lucide 箭头统一触发器外观。基础 UI 组件内部的 HTML 控件、平台窗口按钮和系统文件选择器不属于需要移除的原生外观。
+
+字段的窄屏保留优先级只影响自适应布局的隐藏顺序，不改变模块排列或底层 0/1/2 值。说明放在模块列表与自适应设置旁，并通过 `aria-describedby` 关联到选择器。
+
 This app uses a modern CSS stack optimized for Tauri desktop applications:
 
 - **Tailwind CSS v4** with CSS-based configuration

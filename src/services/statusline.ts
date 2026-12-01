@@ -7,7 +7,11 @@ export function statuslineQuery(cli: Cli) {
     queryKey: ['statusline', cli],
     queryFn: async () => {
       const status = unwrapResult(await commands.readStatusline(cli))
-      return { ...status, draft: readDraft(cli, status.draft) }
+      return {
+        ...status,
+        hasSavedDraft: status.draft !== null,
+        draft: readDraft(cli, status.draft),
+      }
     },
     retry: false,
   })

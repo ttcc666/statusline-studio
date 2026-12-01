@@ -10,6 +10,9 @@ import type * as TauriBindings from '@/lib/tauri-bindings'
 import i18n from '@/i18n/config'
 import { ControlCenter } from './ControlCenter'
 import { McpEditor } from './McpEditor'
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
+
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn() }))
 
 vi.mock('./plugins/PluginPanel', () => ({
   PluginPanel: () => <div>Native plugin panel</div>,
@@ -78,6 +81,7 @@ const status: ControlStatus = {
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   vi.resetAllMocks()
+  vi.mocked(writeText).mockResolvedValue(undefined)
   // Select relies on pointer capture and scrolling, which jsdom does not implement.
   Element.prototype.hasPointerCapture = vi.fn(() => false)
   Element.prototype.scrollIntoView = vi.fn()
@@ -131,6 +135,178 @@ afterEach(() => {
 })
 
 describe('Control center', () => {
+  it('clears_scope_selection_name_and_client_filters_without_changing_targets', async () => {
+    vi.mocked(commands.readControlCenter).mockResolvedValue({
+      status: 'ok',
+      data: {
+        ...status,
+        resources: [{ ...resourceFixture, targets: [], statuses: [] }],
+      },
+    })
+    const user = userEvent.setup()
+    render(<ControlCenter />)
+    const selectedOnly = await screen.findByRole('checkbox', {
+      name: 'Only resources selected in this scope',
+    })
+    await user.click(selectedOnly)
+    expect(screen.getByText('No matching resources')).toBeInTheDocument()
+    expect(screen.queryByText('No resources yet')).not.toBeInTheDocument()
+    expect(screen.getByText('Showing 0 of 1')).toBeInTheDocument()
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search by name…' }),
+      'missing'
+    )
+    await user.click(screen.getByRole('combobox', { name: 'Filter by client' }))
+    await user.click(screen.getByRole('option', { name: 'Codex CLI' }))
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(selectedOnly).not.toBeChecked()
+    expect(
+      screen.getByRole('textbox', { name: 'Search by name…' })
+    ).toHaveValue('')
+    expect(
+      screen.getByRole('combobox', { name: 'Filter by client' })
+    ).toHaveTextContent('All clients')
+    expect(screen.getByText('docs')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1 of 1')).toBeInTheDocument()
+    expect(commands.setControlTargets).not.toHaveBeenCalled()
+  })
+
+  it('shows_an_empty_library_without_a_sync_bar_or_filter_reset', async () => {
+    vi.mocked(commands.readControlCenter).mockResolvedValue({
+      status: 'ok',
+      data: { ...status, resources: [] },
+    })
+    render(<ControlCenter />)
+    expect(await screen.findByText('No resources yet')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Clear filters' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Review synchronization' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add MCP' })).toBeEnabled()
+  })
+
+  it('reviews_both_libraries_from_a_filtered_resource_page_and_restores_focus_on_cancel', async () => {
+    vi.mocked(commands.readControlCenter).mockResolvedValue({
+      status: 'ok',
+      data: {
+        ...status,
+        resources: [
+          resourceFixture,
+          { ...resourceFixture, id: 'skill_2', kind: 'skill', name: 'writing' },
+        ],
+      },
+    })
+    const user = userEvent.setup()
+    render(<ControlCenter />)
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Search by name…' }),
+      'hidden'
+    )
+    expect(screen.getByText('No matching resources')).toBeInTheDocument()
+    expect(screen.getByText('Resources to review · 2')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /All MCP and Skills changes, including filtered-out resources/
+      )
+    ).toBeInTheDocument()
+    const review = screen.getByRole('button', {
+      name: 'Review synchronization',
+    })
+    await user.click(review)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(commands.planControlSync).toHaveBeenCalledExactlyOnceWith(null)
+    expect(within(dialog).getAllByText(/docs · Install/)).toHaveLength(3)
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(review).toHaveFocus())
+    expect(
+      screen.getByRole('textbox', { name: 'Search by name…' })
+    ).toHaveValue('hidden')
+    expect(commands.applyControlPlan).not.toHaveBeenCalled()
+  })
+
+  it('locks_scope_during_inline_review_and_exposes_preflight_errors', async () => {
+    let finish!: (
+      result: Awaited<ReturnType<typeof commands.planControlSync>>
+    ) => void
+    vi.mocked(commands.planControlSync).mockReturnValue(
+      new Promise(resolve => {
+        finish = resolve
+      })
+    )
+    const user = userEvent.setup()
+    render(<ControlCenter />)
+    const review = await screen.findByRole('button', {
+      name: 'Review synchronization',
+    })
+    await user.click(review)
+    expect(review).toBeDisabled()
+    expect(
+      screen.getByRole('combobox', { name: 'Installation scope' })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Manage projects' })
+    ).toBeDisabled()
+    finish({
+      status: 'error',
+      error: 'External files changed during preflight',
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'External files changed during preflight'
+    )
+    expect(review).toBeEnabled()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(commands.applyControlPlan).not.toHaveBeenCalled()
+  })
+
+  it('discloses_and_copies_complete_resource_details_without_implying_runtime_activation', async () => {
+    const source = 'C:/fixture/downloads/long-resource-folder'
+    const version = '1234567890abcdef1234567890abcdef12345678'
+    vi.mocked(commands.readControlCenter).mockResolvedValue({
+      status: 'ok',
+      data: {
+        ...status,
+        resources: [
+          {
+            ...resourceFixture,
+            kind: 'skill',
+            source,
+            files: 76,
+            origin: {
+              id: 'github:fixture',
+              discoveryId: 'fixture',
+              url: 'https://example.com/fixture',
+              version,
+            },
+            statuses: [{ cli: 'agy', state: 'deployed' }],
+          },
+        ],
+      },
+    })
+    const user = userEvent.setup()
+    render(<ControlCenter />)
+    await user.click(await screen.findByRole('tab', { name: /Skills/ }))
+    expect(screen.getByText(source)).not.toBeVisible()
+    expect(screen.getByText(version)).not.toBeVisible()
+    expect(screen.getByText('Files deployed')).toBeVisible()
+    expect(
+      screen.getByText(
+        'Client loading and runtime connections have not been verified.'
+      )
+    ).toBeVisible()
+    await user.click(screen.getByText('Resource details'))
+    expect(screen.getByText(source)).toBeVisible()
+    expect(screen.getByText(version)).toBeVisible()
+    await user.click(
+      screen.getByRole('button', { name: 'Copy source version' })
+    )
+    expect(writeText).toHaveBeenLastCalledWith(version)
+    await user.click(screen.getByRole('button', { name: 'Copy path' }))
+    expect(writeText).toHaveBeenLastCalledWith(source)
+    expect(commands.applyControlPlan).not.toHaveBeenCalled()
+  })
+
   it('opens_plugins_independently_of_mcp_catalog_errors', async () => {
     vi.mocked(commands.readControlCenter).mockResolvedValue({
       status: 'error',
@@ -140,6 +316,9 @@ describe('Control center', () => {
     render(<ControlCenter />)
     await user.click(await screen.findByRole('tab', { name: 'Plugins' }))
     expect(screen.getByText('Native plugin panel')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Refresh' })
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('combobox', { name: 'Installation scope' })
     ).not.toBeInTheDocument()
@@ -171,7 +350,7 @@ describe('Control center', () => {
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: 'Review synchronization' })
-    ).not.toBeInTheDocument()
+    ).toBeEnabled()
     const mcpTab = screen.getByRole('tab', { name: /MCP servers/ })
     mcpTab.focus()
     await user.keyboard('{ArrowDown}')
@@ -651,7 +830,10 @@ describe('Project installations', () => {
     const user = userEvent.setup()
     render(<ControlCenter />)
     await user.click(
-      await screen.findByRole('button', { name: 'Add project folder' })
+      await screen.findByRole('button', { name: 'Manage projects' })
+    )
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Add project folder' })
     )
     await waitFor(() =>
       expect(commands.addControlProject).toHaveBeenCalledOnce()
@@ -664,7 +846,10 @@ describe('Project installations', () => {
     )
     await user.click(screen.getByRole('option', { name: /Project A/ }))
     await user.click(
-      await screen.findByRole('button', { name: 'Remove project from list' })
+      await screen.findByRole('button', { name: 'Manage projects' })
+    )
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Remove project from list' })
     )
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Unselect project resources'

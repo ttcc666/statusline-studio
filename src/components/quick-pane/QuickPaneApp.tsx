@@ -3,6 +3,7 @@ import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { commands } from '@/lib/tauri-bindings'
 import { logger } from '@/lib/logger'
+import { Input } from '@/components/ui/input'
 
 /** Dismiss the quick pane window, logging any errors */
 async function dismissQuickPane() {
@@ -109,13 +110,13 @@ export default function QuickPaneApp() {
       onSubmit={handleSubmit}
       className="flex h-screen w-screen items-center rounded-[var(--app-corner-radius)] border border-border bg-background px-5 shadow-lg"
     >
-      <input
+      <Input
         ref={inputRef}
         type="text"
         value={text}
         onChange={e => setText(e.target.value)}
         placeholder="Enter text..."
-        className="w-full bg-transparent text-lg text-foreground placeholder:text-muted-foreground outline-none"
+        aria-label="Quick entry"
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"

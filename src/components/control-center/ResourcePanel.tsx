@@ -91,6 +91,8 @@ export function ResourcePanel({
       item.name.toLowerCase().includes(query) &&
       (client === 'all' || item.cli === client)
   )
+  const filtered =
+    !!query || client !== 'all' || (view === 'library' && selectedOnly)
   const Icon = kind === 'mcp' ? Plug : BookOpen
   const empty = (
     <Empty className="min-h-48 border border-dashed">
@@ -99,25 +101,29 @@ export function ResourcePanel({
           <Icon />
         </EmptyMedia>
         <EmptyTitle>
-          {t(
-            query || client !== 'all'
-              ? 'control.noMatches'
-              : 'control.noResources'
-          )}
+          {t(filtered ? 'control.noMatches' : 'control.noResources')}
         </EmptyTitle>
         <EmptyDescription>
-          {t(
-            query || client !== 'all'
-              ? 'control.searchHelp'
-              : `control.empty.${kind}`
-          )}
+          {t(filtered ? 'control.searchHelp' : `control.empty.${kind}`)}
         </EmptyDescription>
       </EmptyHeader>
+      {filtered && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            setSearch('')
+            setClient('all')
+            setSelectedOnly(false)
+          }}
+        >
+          {t('control.clearFilters')}
+        </Button>
+      )}
     </Empty>
   )
 
   return (
-    <section className="flex flex-col gap-6">
+    <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <h2 className="text-xl font-semibold tracking-tight">
@@ -199,19 +205,24 @@ export function ResourcePanel({
           value="library"
           className="flex flex-col gap-4 data-[state=inactive]:hidden"
         >
-          <Field orientation="horizontal">
-            <Checkbox
-              id={`selected-${kind}`}
-              checked={selectedOnly}
-              onCheckedChange={value => setSelectedOnly(value === true)}
-            />
-            <FieldLabel htmlFor={`selected-${kind}`}>
-              {t('project.selectedOnly')}
-            </FieldLabel>
-          </Field>
-          <p className="text-xs text-muted-foreground">
-            {t('project.libraryHelp')}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Field orientation="horizontal" className="w-auto">
+              <Checkbox
+                id={`selected-${kind}`}
+                checked={selectedOnly}
+                onCheckedChange={value => setSelectedOnly(value === true)}
+              />
+              <FieldLabel htmlFor={`selected-${kind}`}>
+                {t('project.selectedOnly')}
+              </FieldLabel>
+            </Field>
+            <span className="text-sm text-muted-foreground">
+              {t('control.resultCount', {
+                shown: resources.length,
+                total: library.length,
+              })}
+            </span>
+          </div>
           {resources.length ? (
             <ItemGroup className="gap-3" aria-label={t('control.library')}>
               {resources.map(resource => (
@@ -228,9 +239,15 @@ export function ResourcePanel({
           ) : (
             empty
           )}
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {t('control.workflow')}
-          </p>
+          <details className="text-sm text-muted-foreground">
+            <summary className="min-h-8 cursor-pointer rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-ring">
+              {t('control.libraryRules')}
+            </summary>
+            <div className="flex flex-col gap-2 pt-2">
+              <p>{t('project.libraryHelp')}</p>
+              <p>{t('control.workflow')}</p>
+            </div>
+          </details>
         </TabsContent>
         <TabsContent
           value="discover"

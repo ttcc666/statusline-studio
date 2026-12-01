@@ -9,7 +9,7 @@ import {
 } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within, fireEvent } from '@/test/test-utils'
+import { render, screen, waitFor, within, act } from '@/test/test-utils'
 import i18n from '@/i18n/config'
 import type * as TauriBindings from '@/lib/tauri-bindings'
 import {
@@ -76,14 +76,6 @@ beforeAll(() => {
       disconnect = vi.fn()
     }
   )
-  // jsdom has no top layer. Only mock the native dialog lifecycle, not our confirmation logic.
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true
-  }
-  HTMLDialogElement.prototype.close = function () {
-    this.open = false
-    this.dispatchEvent(new Event('close'))
-  }
 })
 beforeEach(async () => {
   await i18n.changeLanguage('en')
@@ -294,6 +286,139 @@ describe('Provider editor', () => {
 })
 
 describe('Provider workspace', () => {
+  it('filters the catalog without switching the viewed or active provider', async () => {
+    const user = userEvent.setup()
+    render(<ProviderStudio cli="codex" />)
+    expect(
+      await screen.findByRole('heading', { name: 'Gateway A' })
+    ).toBeVisible()
+    const search = screen.getByRole('textbox', {
+      name: 'Search name, URL or model',
+    })
+    await user.type(search, 'Gateway B')
+    expect(
+      screen.queryByRole('button', { name: /^Gateway A/ })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Gateway A' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /^Gateway B/ }))
+    expect(screen.getByRole('heading', { name: 'Gateway B' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Switch' })).toBeEnabled()
+    await user.type(search, ' missing')
+    expect(screen.getByText('No matching providers')).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Gateway B' })).toBeVisible()
+    expect(commands.planProvider).not.toHaveBeenCalled()
+    expect(commands.applyProvider).not.toHaveBeenCalled()
+  })
+
+  it('keeps drift visible after rechecking until the backend reports a match', async () => {
+    const user = userEvent.setup()
+    vi.mocked(commands.readProviders).mockResolvedValue({
+      status: 'ok',
+      data: { ...status, drifted: true },
+    })
+    render(<ProviderStudio cli="codex" />)
+    const notice = await screen.findByText(
+      'Configuration differs from the last applied snapshot'
+    )
+    expect(notice.closest('details')).not.toHaveAttribute('open')
+    await user.click(notice)
+    expect(screen.getByText(/Entire files are compared/)).toBeVisible()
+    const recheck = screen.getByRole('button', {
+      name: 'Recheck configuration',
+    })
+    await user.click(recheck)
+    await waitFor(() => expect(commands.readProviders).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(recheck).toBeEnabled())
+    expect(notice).toBeVisible()
+    vi.mocked(commands.readProviders).mockResolvedValue({
+      status: 'ok',
+      data: { ...status, drifted: false },
+    })
+    await user.click(recheck)
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          'Configuration differs from the last applied snapshot'
+        )
+      ).not.toBeInTheDocument()
+    )
+    expect(commands.planProvider).not.toHaveBeenCalled()
+    expect(commands.applyProvider).not.toHaveBeenCalled()
+  })
+
+  it('cancels provider review with Escape and restores focus without applying', async () => {
+    const user = userEvent.setup()
+    render(<ProviderStudio cli="codex" />)
+    await user.click(await screen.findByRole('button', { name: /^Gateway B/ }))
+    const trigger = screen.getByRole('button', { name: 'Switch' })
+    await user.click(trigger)
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    )
+    expect(trigger).toHaveFocus()
+    expect(commands.applyProvider).not.toHaveBeenCalled()
+  })
+
+  it('keeps provider confirmation locked until apply finishes', async () => {
+    const user = userEvent.setup()
+    let finish!: () => void
+    vi.mocked(commands.applyProvider).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = () => resolve({ status: 'ok', data: null })
+        })
+    )
+    render(<ProviderStudio cli="codex" />)
+    await user.click(await screen.findByRole('button', { name: /^Gateway B/ }))
+    await user.click(screen.getByRole('button', { name: 'Switch' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Apply changes' })
+    )
+    expect(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    ).toHaveAttribute('aria-disabled', 'true')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(dialog).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', { name: 'Apply changes' })
+    ).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(dialog).toBeInTheDocument()
+    expect(commands.applyProvider).toHaveBeenCalledExactlyOnceWith('codex', 17)
+    await act(async () => finish())
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    )
+  })
+
+  it('opens the active provider and browses without switching', async () => {
+    const user = userEvent.setup()
+    vi.mocked(commands.readProviders).mockResolvedValue({
+      status: 'ok',
+      data: { ...status, activeId: 'studio_2', drifted: true },
+    })
+    render(<ProviderStudio cli="codex" />)
+    expect(
+      await screen.findByRole('heading', { name: 'Gateway B' })
+    ).toBeVisible()
+    expect(
+      screen.getByText('Configuration differs from the last applied snapshot')
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /^Gateway A/ }))
+    expect(screen.getByRole('heading', { name: 'Gateway A' })).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^Gateway B/ })
+    ).toHaveTextContent('Last applied')
+    expect(screen.queryByLabelText('Name *')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Edit provider' }))
+    expect(screen.getByLabelText('Name *')).toHaveValue('Gateway A')
+    expect(commands.planProvider).not.toHaveBeenCalled()
+    expect(commands.applyProvider).not.toHaveBeenCalled()
+  })
   it.each([
     { cli: 'agy' as const, detail: 'model ID is a reference only' },
     { cli: 'claude' as const, detail: 'blank values remove those settings' },
@@ -308,10 +433,10 @@ describe('Provider workspace', () => {
       render(<ProviderStudio cli={cli} />)
       const summary = await screen.findByText(/· Configuration guide/)
       const guide = summary.closest('details')
-      expect(guide).toHaveAttribute('open')
+      expect(guide).not.toHaveAttribute('open')
       expect(guide).toHaveTextContent(detail)
       await user.click(summary)
-      expect(guide).not.toHaveAttribute('open')
+      expect(guide).toHaveAttribute('open')
       expect(commands.planProvider).not.toHaveBeenCalled()
     }
   )
@@ -319,13 +444,14 @@ describe('Provider workspace', () => {
   it('prompts to restart Codex after applying a saved provider', async () => {
     const user = userEvent.setup()
     render(<ProviderStudio cli="codex" />)
-    await user.click(await screen.findByRole('button', { name: 'Switch' }))
+    await user.click(await screen.findByRole('button', { name: /^Gateway B/ }))
+    await user.click(screen.getByRole('button', { name: 'Switch' }))
     expect(commands.planProvider).toHaveBeenCalledExactlyOnceWith({
       cli: 'codex',
       id: 'studio_2',
     })
     await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', {
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
         name: 'Apply changes',
       })
     )
@@ -340,16 +466,19 @@ describe('Provider workspace', () => {
   it('reviews a switch before applying, blocks active deletion, and requires a new preview after failure', async () => {
     const user = userEvent.setup()
     render(<ProviderStudio cli="claude" />)
-    expect(await screen.findByText('Changes not applied')).toBeInTheDocument()
+    expect(
+      (await screen.findAllByText('Changes not applied')).length
+    ).toBeGreaterThan(0)
     expect(
       screen.getByRole('button', { name: 'Delete Gateway A' })
     ).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: /^Gateway B/ }))
     await user.click(screen.getByRole('button', { name: 'Switch' }))
     expect(commands.planProvider).toHaveBeenCalledExactlyOnceWith({
       cli: 'claude',
       id: 'studio_2',
     })
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent(status.configPath)
     expect(dialog).toHaveTextContent('env.ANTHROPIC_AUTH_TOKEN')
     expect(commands.applyProvider).not.toHaveBeenCalled()
@@ -361,11 +490,11 @@ describe('Provider workspace', () => {
       within(dialog).getByRole('button', { name: 'Apply changes' })
     )
     expect(await screen.findByRole('alert')).toHaveTextContent('File changed')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(screen.queryByText(/Configuration applied/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Switch' }))
     await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', {
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
         name: 'Apply changes',
       })
     )
@@ -387,18 +516,20 @@ describe('Provider workspace', () => {
       data: { id: 21, restoring: true, changes: [] },
     })
     render(<ProviderStudio cli="codex" />)
+    await user.click(await screen.findByRole('button', { name: /^Gateway B/ }))
     await user.click(
-      await screen.findByRole('button', { name: 'Duplicate Gateway B' })
+      screen.getByRole('button', { name: 'Duplicate Gateway B' })
     )
     expect(commands.duplicateProvider).toHaveBeenCalledExactlyOnceWith(
       'codex',
       'studio_2',
       'Gateway B copy'
     )
+    await user.click(screen.getByRole('button', { name: /^Gateway B/ }))
     await user.click(screen.getByRole('button', { name: 'Delete Gateway B' }))
     expect(commands.deleteProvider).not.toHaveBeenCalled()
     await user.click(
-      within(await screen.findByRole('dialog')).getByRole('button', {
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
         name: 'Delete provider',
       })
     )
@@ -416,12 +547,15 @@ describe('Provider workspace', () => {
       cli: 'codex',
       id: null,
     })
-    // Simulate the browser's close event from the native method=dialog cancel form.
-    fireEvent(await screen.findByRole('dialog'), new Event('close'))
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Cancel',
+      })
+    )
     await user.click(
       screen.getByRole('button', { name: 'Restore last switch' })
     )
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('Restore last switch')
     await user.click(
       within(dialog).getByRole('button', { name: 'Apply changes' })
@@ -432,7 +566,8 @@ describe('Provider workspace', () => {
   it('switches agy without shell management and preserves platform isolation', async () => {
     const user = userEvent.setup()
     const view = render(<ProviderStudio key="agy" cli="agy" />)
-    await user.click(await screen.findByRole('button', { name: 'Switch' }))
+    await user.click(await screen.findByRole('button', { name: /^Gateway B/ }))
+    await user.click(screen.getByRole('button', { name: 'Switch' }))
     expect(commands.planProvider).toHaveBeenCalledWith({
       cli: 'agy',
       id: 'studio_2',
@@ -440,6 +575,12 @@ describe('Provider workspace', () => {
     expect(
       screen.queryByRole('checkbox', { name: /PowerShell/ })
     ).not.toBeInTheDocument()
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Cancel',
+      })
+    )
+    await user.click(screen.getByRole('button', { name: 'Add provider' }))
     expect(
       screen.getByLabelText('Model ID reference (optional)')
     ).toHaveAccessibleDescription(
@@ -451,6 +592,9 @@ describe('Provider workspace', () => {
     view.rerender(<ProviderStudio key="codex" cli="codex" />)
     await waitFor(() =>
       expect(commands.readProviders).toHaveBeenCalledWith('codex')
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Add provider' })
     )
     expect(await screen.findByLabelText('Default model ID *')).toHaveValue('')
     expect(

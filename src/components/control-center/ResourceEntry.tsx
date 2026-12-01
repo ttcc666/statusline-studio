@@ -3,6 +3,7 @@ import { ControlScopeContext } from './scope-context'
 import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
+  ChevronDown,
   FolderOpen,
   Pencil,
   Plug,
@@ -28,6 +29,7 @@ import type { Cli, ResourceSummary } from '@/lib/tauri-bindings'
 import { controlActions } from '@/lib/commands/control-center-commands'
 import { toast } from 'sonner'
 import { TargetPicker } from './TargetPicker'
+import { CopyControlValue } from './CopyControlValue'
 
 export function ResourceEntry({
   resource,
@@ -52,16 +54,16 @@ export function ResourceEntry({
     )
   )
   return (
-    <Item role="listitem" variant="outline" className="bg-card">
+    <Item role="listitem" variant="outline" size="sm" className="bg-card">
       <ItemMedia variant="icon">
         {resource.kind === 'mcp' ? <Plug /> : <BookOpen />}
       </ItemMedia>
-      <ItemContent className="min-w-0">
-        <ItemTitle className="break-all">{resource.name}</ItemTitle>
+      <ItemContent className="min-w-40">
+        <ItemTitle className="max-w-full wrap-anywhere">
+          {resource.name}
+        </ItemTitle>
         <ItemDescription className="text-xs">
           {t('control.revision', { revision: resource.revision })}
-          {resource.kind === 'skill' &&
-            ` · ${t('control.fileCount', { count: resource.files })}`}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -116,8 +118,8 @@ export function ResourceEntry({
           </TooltipContent>
         </Tooltip>
       </ItemActions>
-      {origin && (
-        <div className="flex w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex w-full flex-wrap items-start gap-2">
+        {origin && (
           <Button
             variant="link"
             size="sm"
@@ -129,18 +131,73 @@ export function ResourceEntry({
           >
             {t('market.original')}
           </Button>
-          <span className="break-all">{origin.version}</span>
-        </div>
+        )}
+        <details className="group/resource min-w-0 flex-1">
+          <Button asChild variant="ghost" size="sm">
+            <summary className="list-none [&::-webkit-details-marker]:hidden">
+              <ChevronDown
+                data-icon="inline-start"
+                className="group-open/resource:rotate-180"
+              />
+              {t('control.resourceDetails')}
+            </summary>
+          </Button>
+          <dl className="flex flex-col gap-3 py-3 text-sm">
+            {resource.kind === 'skill' && (
+              <div>
+                <dt className="text-muted-foreground">
+                  {t('control.contents')}
+                </dt>
+                <dd>{t('control.fileCount', { count: resource.files })}</dd>
+              </div>
+            )}
+            {origin && (
+              <div>
+                <dt className="text-muted-foreground">
+                  {t('control.sourceVersion')}
+                </dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  <code dir="ltr" className="break-all select-text">
+                    {origin.version}
+                  </code>
+                  <CopyControlValue
+                    value={origin.version}
+                    label={t('control.copyVersion')}
+                  />
+                </dd>
+              </div>
+            )}
+            {resource.source && (
+              <div>
+                <dt className="text-muted-foreground">
+                  {t('control.sourcePath')}
+                </dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  <code dir="ltr" className="break-all select-text">
+                    {resource.source}
+                  </code>
+                  <CopyControlValue
+                    value={resource.source}
+                    label={t('control.copyPath')}
+                  />
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt className="text-muted-foreground">
+                {t('control.identifier')}
+              </dt>
+              <dd className="break-all select-text">{resource.id}</dd>
+            </div>
+          </dl>
+        </details>
+      </div>
+      {resource.oauth && (
+        <p className="w-full text-sm text-muted-foreground">
+          {t('control.oauthPending')}
+        </p>
       )}
-      {(resource.source || resource.oauth) && (
-        <div className="flex w-full flex-col gap-1 text-xs text-muted-foreground">
-          {resource.source && (
-            <p className="break-all font-mono select-text">{resource.source}</p>
-          )}
-          {resource.oauth && <p>{t('control.oauthPending')}</p>}
-        </div>
-      )}
-      <ItemFooter className="border-t pt-3">
+      <ItemFooter>
         <TargetPicker
           sharedSkill={!!scope && resource.kind === 'skill'}
           value={resource.targets}

@@ -2,6 +2,8 @@ import { useId, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { commands, unwrapResult, type Cli } from '@/lib/tauri-bindings'
 import { generateOutput, type Draft } from '@/lib/statusline/model'
@@ -129,7 +131,7 @@ export function DiagnosticsPanel({
         <FieldLabel htmlFor={`${id}-file`}>
           {t('studio.importPayload')}
         </FieldLabel>
-        <input
+        <Input
           id={`${id}-file`}
           type="file"
           accept=".json,application/json"
@@ -142,9 +144,9 @@ export function DiagnosticsPanel({
       </Field>
       <Field className="gap-2">
         <FieldLabel htmlFor={id}>{t('studio.payload')}</FieldLabel>
-        <textarea
+        <Textarea
           id={id}
-          className="min-h-48 rounded-md border bg-background p-2 font-mono text-xs"
+          className="min-h-48 font-mono"
           spellCheck={false}
           disabled={busy}
           value={payload}
