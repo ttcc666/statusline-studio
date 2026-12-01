@@ -3,6 +3,7 @@ import { shellOscTitle } from './shell-title'
 import { shellFieldExpressions, shellFields } from './shell-fields'
 import { shellPresentation, shellRow, claudeQuota } from './shell-presentation'
 import { shellGit } from './git-script'
+import { withShellRuntime } from './runtime-script'
 import { shellCapture } from './capture-script'
 import { shellDailyCost } from './daily-cost'
 import { shellLayout } from './shell-layout'
@@ -86,7 +87,8 @@ $colsEnv = [Environment]::GetEnvironmentVariable("COLUMNS")
 $maxCols = if (($colsEnv -as [int]) -gt 0) { [math]::Max(0, ([int]$colsEnv) - 4 - 2 * ${state.padding}) } else { -1 }
 `
 
-  return `param([switch]$Diagnostic)
+  return withShellRuntime(
+    `param([switch]$Diagnostic)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 ${shellPayload}
@@ -195,7 +197,7 @@ $workDir = if ($data.workspace.current_dir) { [string]$data.workspace.current_di
 $dirName = if ($workDir) { Split-Path -Leaf $workDir } else { '' }
 
 $gitBranch = ''; $gitDiff = ''
-${state.modules.some(m => m.row > 0 && ['gitBranch', 'gitDiff'].includes(m.id)) || (state.oscTitleSync && state.titleItems.some(t => t.enabled && t.id === 'gitBranch')) ? shellGit : ''}
+${state.modules.some(m => m.row > 0 && ['gitBranch', 'gitDiff'].includes(m.id)) || (state.oscTitleSync && state.titleItems.some(t => t.enabled && t.id === 'gitBranch')) ? shellGit(state.modules.some(m => m.row > 0 && m.id === 'gitDiff')) : ''}
 if ($data.worktree.branch) { $gitBranch = [string]$data.worktree.branch }
 
 $vimMode     = if ($data -and $data.vim -and $data.vim.mode) { [string]$data.vim.mode } else { "" }
@@ -208,9 +210,12 @@ ${truncHelper}
 ${oscBlock}
 
 # 组装状态栏输出行
+Runtime-Stage 'render'
 ${shellLayout(state)}
 $linesEnv = [Environment]::GetEnvironmentVariable('LINES') -as [int]
 $maxRows = if (${state.autoHeight ? '$true' : '$false'} -and $linesEnv -gt 0) { [math]::Max(0, $linesEnv - ${state.reserveRows}) } else { -1 }
 Write-Layout @(${rows}) $maxCols $maxRows
-`
+`,
+    'claude'
+  )
 }

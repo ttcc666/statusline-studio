@@ -3,6 +3,7 @@ import { resolveBar } from './presentation'
 import { pythonGitProbe } from './git-script'
 import { pythonCapture } from './capture-script'
 import { pythonDailyCost } from './daily-cost'
+import { pythonRuntime } from './runtime-script'
 import { pythonOfficialFields } from './shell-fields'
 import { officialFields } from './official-fields'
 
@@ -40,18 +41,21 @@ export function generateCodexScript(state: Draft) {
 _git_lock = threading.Lock()
 _git_cache = {}  # cwd -> {"ts": float, "branch": str, "diff": str, "pr": str}
 
+def _refresh_git_cache():
+    with _git_lock:
+        cwds = list(_git_cache.keys())
+    for cwd in cwds:
+        try:
+            info = {**_probe_git_sync(cwd), "ts": time.monotonic()}
+        except (OSError, subprocess.SubprocessError) as error:
+            info = {"branch": "Git unavailable", "diff": "Git unavailable", "ts": time.monotonic()}
+            print(f"Statusline Git unavailable: {type(error).__name__}", file=sys.stderr)
+        with _git_lock:
+            _git_cache[cwd] = info
+
 def _poll_git_worker():
     while True:
-        try:
-            with _git_lock:
-                cwds = list(_git_cache.keys())
-            for cwd in cwds:
-                info = _probe_git_sync(cwd)
-                with _git_lock:
-                    if cwd in _git_cache:
-                        _git_cache[cwd] = info
-        except Exception as error:
-            print(f"Git probe failed: {error}", file=sys.stderr)
+        _refresh_git_cache()
         time.sleep(3)
 
 _git_thread = threading.Thread(target=_poll_git_worker, daemon=True)
@@ -61,13 +65,15 @@ if "--diagnostic" not in sys.argv:
 def get_git_info(cwd: str) -> dict:
     if "--diagnostic" in sys.argv:
         return _probe_git_sync(cwd)
-    if not cwd:
+    if not cwd or cwd == "[redacted]":
         return {"branch": "", "diff": "", "pr": ""}
     with _git_lock:
         entry = _git_cache.get(cwd)
         if entry is None:
-            _git_cache[cwd] = {"ts": 0.0, "branch": "", "diff": "", "pr": ""}
-            return {"branch": "", "diff": "", "pr": ""}
+            entry = {"ts": time.monotonic(), "branch": "Git pending", "diff": "Git pending"}
+            _git_cache[cwd] = entry
+        if time.monotonic() - entry["ts"] > 6:
+            return {"branch": "Git stale", "diff": "Git stale"}
         return entry
 `
     : `
@@ -104,7 +110,7 @@ BAR = json.loads(${JSON.stringify(JSON.stringify(resolveBar(state.presentation.b
 ${pythonCapture}
 
 
-${needsGit ? pythonGitProbe : ''}
+${needsGit ? pythonGitProbe(active.some(module => module.id === 'gitDiff')) : ''}
 ${gitWorkerCode}
 
 def _gauge(value):
@@ -148,6 +154,7 @@ def _fmt_eta(seconds) -> str:
 
 
 ${pythonDailyCost}
+${pythonRuntime}
 ${pythonOfficialFields}
 
 
@@ -179,6 +186,9 @@ def _pick(d: dict, *keys, default=None):
 
 
 def render_statusline(state: dict) -> dict:
+    started = time.monotonic()
+    checkpoints = {}
+    _runtime_stage("input", started, checkpoints)
     thread = state.get("thread") or {}
     model = thread.get("model") or {}
     usage = thread.get("usage") or {}
@@ -212,10 +222,12 @@ def render_statusline(state: dict) -> dict:
     eta_wk = _fmt_eta(reset_wk - now) if reset_wk is not None else ""
 
     # Cost
+    _runtime_stage("daily-cost", started, checkpoints)
     sess_cost = (usage.get("cost") or {}).get("total_cost_usd")
     today_cost = _update_daily_cost(thread.get("id", ""), sess_cost) if "--test" not in sys.argv and "--diagnostic" not in sys.argv else None
 
     # Workspace & Git
+    _runtime_stage("git", started, checkpoints)
     cwd = (thread.get("workspace") or {}).get("cwd") or ""
     folder_name = os.path.basename(cwd.rstrip(os.sep)) or cwd
     git_info = get_git_info(cwd)
@@ -277,6 +289,7 @@ def render_statusline(state: dict) -> dict:
     row_props = {"gap": ROW_GAP, "wrap": "${state.wrap}"}
 ${bgLine}    ui_tree = {"type": "row", "props": row_props, "children": children} if children else None
     _validate_ui(ui_tree)
+    _runtime_stage("finished", started, checkpoints)
     return {"ui": ui_tree, "text": " ".join(plain_parts)}
 
 

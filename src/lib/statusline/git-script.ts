@@ -1,5 +1,9 @@
-export const shellGit = String.raw`
-function Git-Read([string]$arguments) {
+export function shellGit(includeDiff: boolean) {
+  return String.raw`
+Runtime-Stage 'git'
+$gitWatch = [Diagnostics.Stopwatch]::StartNew()
+function Git-Read([string]$arguments, [bool]$allowOutside = $false) {
+    $remaining = Runtime-Remaining ([math]::Max(0, 1200 - $gitWatch.ElapsedMilliseconds))
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = 'git.exe'
     $info.Arguments = $arguments
@@ -15,32 +19,44 @@ function Git-Read([string]$arguments) {
         [void]$process.Start()
         $output = $process.StandardOutput.ReadToEndAsync()
         $errorOutput = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(1500)) { $process.Kill(); throw 'Git query timed out' }
+        if (-not $process.WaitForExit($remaining)) { $process.Kill(); throw [TimeoutException]::new('Git query timed out') }
+        $remaining = Runtime-Remaining ([math]::Max(0, 1200 - $gitWatch.ElapsedMilliseconds))
+        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($output, $errorOutput), $remaining)) { throw [TimeoutException]::new('Git output timed out') }
         $text = $output.GetAwaiter().GetResult()
         $errorText = $errorOutput.GetAwaiter().GetResult()
         if ($process.ExitCode -ne 0) {
-            if ($arguments -eq 'status --porcelain=v1 --branch --untracked-files=all' -and $errorText -match 'not a git repository') { return $null }
-            throw "Git query failed: $errorText"
+            if ($allowOutside -and $errorText -match 'not a git repository') { return $null }
+            if ($arguments -eq 'symbolic-ref --quiet --short HEAD' -and $process.ExitCode -eq 1) { return '' }
+            throw "Git query failed (exit $($process.ExitCode))"
         }
         return $text
     } finally { $process.Dispose() }
 }
+function Read-GitCache([string]$path) {
+    if (-not $Diagnostic -and (Test-Path -LiteralPath $path)) {
+        $cached = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $cached.time -lt 3) { return $cached }
+    }
+}
 function Git-Snapshot {
     if (-not $workDir -or $workDir -eq '[redacted]') { return @{ branch = ''; diff = '' } }
     $hash = [Security.Cryptography.SHA256]::Create()
-    try { $key = ([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($workDir)))).Replace('-', '') } finally { $hash.Dispose() }
+    try { $key = ([BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes("$baseDir|$workDir|${includeDiff ? 'diff' : 'branch'}")))).Replace('-', '') } finally { $hash.Dispose() }
+    $path = Join-Path $baseDir "git-cache-$key.json"
     $mutex = New-Object Threading.Mutex($false, "Local\StatuslineStudioGit$key")
     $locked = $false
     try {
-        $locked = $mutex.WaitOne(2000)
-        if (-not $locked) { throw 'Git cache is busy' }
-        $path = Join-Path $baseDir "git-cache-$key.json"
-        if (-not $Diagnostic -and (Test-Path -LiteralPath $path)) {
-            $cached = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-            if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $cached.time -lt 3) { return $cached }
-        }
-        $status = Git-Read 'status --porcelain=v1 --branch --untracked-files=all'
+        try { $locked = $mutex.WaitOne((Runtime-Remaining 150)) }
+        catch [Threading.AbandonedMutexException] { $locked = $true }
+        if (-not $locked) { throw [TimeoutException]::new('Git cache is busy') }
+        # Windows cache readers must hold the writer's mutex so they cannot block atomic replacement.
+        $cached = Read-GitCache $path
+        if ($cached) { return $cached }
         $branch = ''; $diff = ''
+        ${
+          includeDiff
+            ? String.raw`
+        $status = Git-Read 'status --porcelain=v1 --branch --untracked-files=all' $true
         if ($null -ne $status) {
             $lines = @($status -split '\r?\n' | Where-Object { $_ })
             $branch = ($lines[0] -replace '^## (No commits yet on |Initial commit on )?', '') -replace '\.\.\..*$', ''
@@ -59,31 +75,55 @@ function Git-Snapshot {
                 if ($binary.Count -gt 0) { $diff += " bin:$($binary.Count)" }
             }
         }
+        `
+            : String.raw`
+        $name = Git-Read 'symbolic-ref --quiet --short HEAD' $true
+        if ($null -ne $name) {
+            $branch = $name.Trim()
+            if (-not $branch) { $branch = (Git-Read 'rev-parse --short HEAD').Trim() }
+        }
+        `
+        }
         $result = @{ time = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); branch = $branch; diff = $diff }
-        if (-not $Diagnostic) { $result | ConvertTo-Json | Set-Content -LiteralPath $path -Encoding UTF8 }
+        if (-not $Diagnostic) { Write-StatusFile $path ($result | ConvertTo-Json -Compress) }
         return $result
     } finally {
         if ($locked) { $mutex.ReleaseMutex() }
         $mutex.Dispose()
     }
 }
-$gitSnapshot = Git-Snapshot
+try { $gitSnapshot = Git-Snapshot }
+catch [TimeoutException] {
+    [Console]::Error.WriteLine('Statusline Git unavailable: timeout or busy')
+    $gitSnapshot = @{ branch = 'Git unavailable'; diff = 'Git unavailable' }
+}
 $gitBranch = $gitSnapshot.branch
 $gitDiff = $gitSnapshot.diff
 `
+}
 
-export const pythonGitProbe = String.raw`
+export function pythonGitProbe(includeDiff: boolean) {
+  return String.raw`
 def _probe_git_sync(cwd: str) -> dict:
     if not cwd or cwd == "[redacted]":
         return {"branch": "", "diff": ""}
+    deadline = time.monotonic() + 1.2
     def run(args, allow_outside=False):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Git query budget exhausted")
         result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
-                                encoding="utf-8", errors="replace", timeout=1.5, creationflags=NO_WINDOW, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+                                encoding="utf-8", errors="replace", timeout=remaining, creationflags=NO_WINDOW, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
         if result.returncode:
             if allow_outside and "not a git repository" in result.stderr:
                 return None
-            raise RuntimeError(f"Git query failed: {result.stderr.strip()}")
+            if args == ["symbolic-ref", "--quiet", "--short", "HEAD"] and result.returncode == 1:
+                return ""
+            raise subprocess.CalledProcessError(result.returncode, "git")
         return result.stdout
+    ${
+      includeDiff
+        ? String.raw`
     status = run(["status", "--porcelain=v1", "--branch", "--untracked-files=all"], True)
     if status is None:
         return {"branch": "", "diff": ""}
@@ -105,5 +145,12 @@ def _probe_git_sync(cwd: str) -> dict:
         diff += f" ?{untracked}"
     if binary:
         diff += f" bin:{len(binary)}"
-    return {"branch": branch, "diff": diff}
+    return {"branch": branch, "diff": diff}`
+        : String.raw`
+    branch = run(["symbolic-ref", "--quiet", "--short", "HEAD"], True)
+    if branch is None:
+        return {"branch": "", "diff": ""}
+    return {"branch": branch.strip() or run(["rev-parse", "--short", "HEAD"]).strip(), "diff": ""}`
+    }
 `
+}

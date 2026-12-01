@@ -3,6 +3,8 @@ import { shellModelTitle, shellOscTitle } from './shell-title'
 import { shellFieldExpressions, shellFields } from './shell-fields'
 import { shellPresentation, shellRow, agyQuota } from './shell-presentation'
 import { shellGit } from './git-script'
+import { withShellRuntime } from './runtime-script'
+import { shellTurnState } from './turn-state-script'
 import { agyActivity } from './agy-title-script'
 import { shellCapture } from './capture-script'
 import { shellDailyCost } from './daily-cost'
@@ -67,7 +69,8 @@ export function generateAgyScript(state: Draft) {
 $termWidth = if ($data -and $null -ne $data.terminal_width -and [int]$data.terminal_width -gt ${state.border.style === 'none' ? 20 : 0}) { [math]::Max(0, [int]$data.terminal_width - 2) } else { -1 }
 `
 
-  return `param([switch]$Diagnostic)
+  return withShellRuntime(
+    `param([switch]$Diagnostic)
 # Statusline Studio OSC title: ${state.oscTitleSync ? 'on' : 'off'}
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
@@ -182,50 +185,7 @@ $taskTxt     = if ($data -and $null -ne $data.task_count -and [int]$data.task_co
 $artifactTxt = if ($data -and $null -ne $data.artifact_count -and [int]$data.artifact_count -gt 0) { "$($data.artifact_count) artifacts" } else { "" }
 $pendingTxt  = if ($data -and $null -ne $data.pending_input_count -and [int]$data.pending_input_count -gt 0) { "$($data.pending_input_count) queued" } else { "" }
 
-# 7. 响应耗时与生成速率状态机
-$statePath = "$baseDir\\turn_state.json"
-$nowUnix   = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0
-$st = $null
-if (-not $Diagnostic) {
-    if (Test-Path $statePath) { $st = Get-Content $statePath -Raw | ConvertFrom-Json }
-}
-
-$lastDur  = if ($st -and $st.session_id -eq $sessId -and $null -ne $st.last_dur)  { [double]$st.last_dur }  else { $null }
-$lastTps  = if ($st -and $st.session_id -eq $sessId -and $null -ne $st.last_tps)  { [double]$st.last_tps }  else { $null }
-$startTs  = if ($st -and $st.session_id -eq $sessId -and $null -ne $st.start_ts)  { [double]$st.start_ts }  else { $null }
-$startOut = if ($st -and $st.session_id -eq $sessId -and $null -ne $st.start_out) { [double]$st.start_out } else { $totOut }
-
-if (-not $Diagnostic -and $agentState -and $agentState -ne "idle") {
-    if ($null -eq $startTs) {
-        $startTs  = $nowUnix
-        $startOut = $totOut
-    }
-    $elapsed = [math]::Max(0.1, $nowUnix - $startTs)
-    $lastDur = $elapsed
-    if ($totOut -gt $startOut) {
-        $lastTps = ($totOut - $startOut) / $elapsed
-    }
-} elseif ($null -ne $startTs) {
-    $elapsed = [math]::Max(0.1, $nowUnix - $startTs)
-    $lastDur = $elapsed
-    if ($totOut -gt $startOut) {
-        $lastTps = ($totOut - $startOut) / $elapsed
-    }
-    $startTs = $null
-}
-
-if (-not $Diagnostic) {
-    @{
-        session_id = $sessId
-        start_ts   = $startTs
-        start_out  = $startOut
-        last_dur   = $lastDur
-        last_tps   = $lastTps
-    } | ConvertTo-Json | Set-Content $statePath -Encoding UTF8
-}
-
-$durText = if ($null -ne $lastDur) { "$([math]::Round($lastDur, 1))s" } else { "--s" }
-$tpsText = if ($null -ne $lastTps -and $lastTps -gt 0) { "$([math]::Round($lastTps)) tok/s" } else { "-- tok/s" }
+${state.modules.some(m => m.row > 0 && ['duration', 'speed'].includes(m.id)) ? shellTurnState : ''}
 
 # 8. 工作区、VCS、执行模式、沙盒、Vim、标题与版本
 $workDir  = if ($data.workspace.current_dir) { [string]$data.workspace.current_dir } else { [string]$data.cwd }
@@ -235,7 +195,7 @@ $projName = if ($data -and $data.workspace -and $data.workspace.project_dir) { S
 $vcsText = ""; $gitDiff = ''
 $vcsType = if ($data -and $data.vcs -and $data.vcs.type) { [string]$data.vcs.type } else { "" }
 if ($vcsType -eq "git" -or [string]::IsNullOrEmpty($vcsType)) {
-    ${state.modules.some(m => m.row > 0 && ['vcsBranch', 'gitDiff'].includes(m.id)) || (state.oscTitleSync && state.titleItems.some(t => t.enabled && t.id === 'vcsBranch')) ? shellGit : "$gitBranch = ''"}
+    ${state.modules.some(m => m.row > 0 && ['vcsBranch', 'gitDiff'].includes(m.id)) || (state.oscTitleSync && state.titleItems.some(t => t.enabled && t.id === 'vcsBranch')) ? shellGit(state.modules.some(m => m.row > 0 && m.id === 'gitDiff')) : "$gitBranch = ''"}
     if ($gitBranch) {
         $prefix = if ($vcsType) { "\${vcsType}:" } else { "" }
         $vcsText = "$prefix$gitBranch"
@@ -286,7 +246,10 @@ ${(() => {
 })()}
 
 # 组装输出行
+Runtime-Stage 'render'
 ${shellLayout(state)}
 Write-Layout @(${rows}) $termWidth -1
-`
+`,
+    'agy'
+  )
 }

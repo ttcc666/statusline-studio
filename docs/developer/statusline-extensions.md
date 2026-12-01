@@ -15,6 +15,16 @@
 
 ## 数据边界
 
+### 运行预算与共享状态（2026-12-01）
+
+`runtime-script.ts` 为 agy、Claude 和 agy 原生标题提供统一运行边界。内部等待使用脚本入口起算的 3000ms 预算（不含 PowerShell 启动）；Git 的等待、进程和输出管道共用 1200ms 子预算，缓存锁最多等待 150ms。缓存读取与原子替换共用互斥锁，避免 Windows 读取句柄阻止并发替换。分支模式仅调用 symbolic-ref（detached HEAD 再读取短 commit），diff 模式才扫描工作区和暂存区。Git 超时显示 `Git unavailable` 并输出明确 stderr；其它 IO/数据错误继续失败，不能把失败解释成非仓库。
+
+费用账本仍在锁内重读、验证和原子提交；仅金额、日期或迁移发生变化时写文件，保留零值、官方下调修正和缺失金额语义。费用锁竞争失败不返回伪造金额。agy 的 duration/speed 仅在启用模块时生成状态机，使用 session_id（缺失时 conversation_id）的 SHA256 文件名；没有会话标识就显示未知，不共用 default 状态。读改写使用短文件锁，落盘采用原子替换，旧 turn_state.json 仅在身份匹配时读取，不改写旧文件。
+
+Codex 保持常驻 Python 服务。Git 每个工作区独立记录成功或失败，某个目录失败不阻断其他目录；初次请求显示 `Git pending`，超过 6 秒未更新显示 `Git stale`，探测失败显示 `Git unavailable`。显示状态以主渲染读取时为准，不将旧分支冒充最新结果。
+
+可选环境变量 `STATUSLINE_STUDIO_TRACE=1` 开启分阶段诊断，默认不写诊断文件。脚本目录中每种脚本最多 32 个 `.statusline-runtime-*.json` 槽位，仅记录阶段、时间与错误类型，不存 payload 或会话标识。PowerShell 诊断槽位竞争时将记录写入 stderr，不阻塞渲染；业务错误仍传播。`running` 记录表示未记录完成，可能是宿主终止，不能单凭它断言超时。Diagnostic 模式不写诊断记录。
+
 ### 自定义样式
 
 `custom-styles.ts` 定义 `Draft.customStyles`：六字符边框、进度条参数和两组具名个人预设，沿用现有草稿持久化。旧草稿缺少此顶层字段时由 `defaultDraft` 补齐，原有内置样式输出不变；不增加 CLI 配置键或后端存储。边框与进度条样式选择器各新增 `custom`，`resolveBorder` / `resolveBar` 供预览和脚本生成共用。

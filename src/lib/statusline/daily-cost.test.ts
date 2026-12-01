@@ -6,6 +6,8 @@ import {
   readdirSync,
   rmSync,
   writeFileSync,
+  statSync,
+  utimesSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -147,6 +149,26 @@ try {
 describe.runIf(process.platform === 'win32').each(runtimes)(
   'daily cost $name',
   runtime => {
+    it('does_not_rewrite_unchanged_costs_but_persists_corrections', () => {
+      const f = fixture(runtime)
+      try {
+        f.run(2)
+        const original = readFileSync(f.ledger)
+        const fixed = new Date('2020-01-01T00:00:00Z')
+        utimesSync(f.ledger, fixed, fixed)
+        expect(f.run(2)).toBe('$2.00 today')
+        expect(statSync(f.ledger).mtimeMs).toBe(fixed.getTime())
+        expect(readFileSync(f.ledger)).toEqual(original)
+        expect(f.run(null)).toBe('$2.00 today')
+        expect(statSync(f.ledger).mtimeMs).toBe(fixed.getTime())
+        expect(f.run(0)).toBe('$0.00 today')
+        expect(f.read()[f.key].fixture).toBe(0)
+        expect(statSync(f.ledger).mtimeMs).toBeGreaterThan(fixed.getTime())
+      } finally {
+        rmSync(f.directory, { recursive: true, force: true })
+      }
+    }, 30000)
+
     it('migrates legacy totals and counts only daily increments', () => {
       const f = fixture(runtime)
       try {

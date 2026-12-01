@@ -1,6 +1,7 @@
 import type { Draft } from './model'
 import { psSafeLiteral, shellPayload } from './powershell'
 import { shellGit } from './git-script'
+import { withShellRuntime } from './runtime-script'
 import { shellModelTitle } from './shell-title'
 import { shellFieldExpressions, shellFields } from './shell-fields'
 
@@ -39,7 +40,9 @@ export function generateAgyTitleScript(draft: Draft) {
     taskCount: '$(if ($data.task_count -gt 0) { "$($data.task_count) task" })',
   }
   const items = draft.titleItems.filter(item => item.enabled && values[item.id])
-  return `# Statusline Studio native title: pure stdin -> stdout
+  return withShellRuntime(
+    `param([switch]$Diagnostic)
+# Statusline Studio native title: pure stdin -> stdout
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 ${shellPayload}
@@ -52,8 +55,7 @@ ${
   items.some(item => item.id === 'vcsBranch')
     ? `$workDir = $directory
 $baseDir = $PSScriptRoot
-$Diagnostic = $true
-${shellGit}`
+${shellGit(false)}`
     : ''
 }
 $topic = ${psSafeLiteral(draft.agyCustomTitle)}
@@ -63,5 +65,7 @@ ${items.map(item => '    ' + values[item.id]).join('\n')}
 ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
 $title = ($parts -join ' · ') -replace '[\\x00-\\x1f\\x7f-\\x9f]', ' '
 [Console]::WriteLine($title)
-`
+`,
+    'agy-title'
+  )
 }
