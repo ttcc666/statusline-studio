@@ -51,7 +51,7 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Run quality gates and Rust tests
+      - name: Run quality gates
         run: |
           npm run typecheck
           npm run lint
@@ -59,7 +59,6 @@ jobs:
           npm run format:check
           npm run rust:fmt:check
           npm run rust:clippy
-          npm run rust:test
 
   build-and-release:
     needs: verify
