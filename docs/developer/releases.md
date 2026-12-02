@@ -1,181 +1,98 @@
 # Releases
 
-Release process, version management, and auto-update system.
+Release process, version management, and Windows installer distribution for **Statusline Studio**.
 
 ## Overview
 
 The release system provides:
 
-- Automated GitHub Actions workflow for building releases
-- Version management script for updating all version files
-- Auto-updater for seamless user updates
-- Cross-platform builds (macOS, Windows, Linux)
+- Automated GitHub Actions workflow ([.github/workflows/release.yml](../../.github/workflows/release.yml)) for verification and Windows installer builds
+- Cross-platform version preparation script ([scripts/prepare-release.js](../../scripts/prepare-release.js))
+- Windows installer artifacts:
+  - **NSIS installer**: `Statusline Studio_<version>_x64-setup.exe`
+  - **MSI installer**: `Statusline Studio_<version>_x64_en-US.msi`
 
-## Initial Setup
-
-### 1. Generate Signing Keys
-
-```bash
-npm install -g @tauri-apps/cli
-tauri signer generate -w ~/.tauri/myapp.key
-# Outputs private key (saved) and public key (displayed)
-```
-
-### 2. Configure GitHub Repository
-
-Add these secrets (Settings → Secrets and variables → Actions):
-
-- `TAURI_PRIVATE_KEY`: Content of `~/.tauri/myapp.key`
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: Password you set (if any)
-
-### 3. Update Configuration
-
-**`src-tauri/tauri.conf.json`:**
-
-```json
-{
-  "plugins": {
-    "updater": {
-      "active": true,
-      "endpoints": [
-        "https://github.com/YOUR_USERNAME/YOUR_REPO/releases/latest/download/latest.json"
-      ],
-      "dialog": false,
-      "pubkey": "YOUR_PUBLIC_KEY_FROM_STEP_1"
-    }
-  }
-}
-```
-
-**Bundle info in `tauri.conf.json`:**
-
-- Update `publisher`, `shortDescription`, `longDescription`
-- Update `productName` and `identifier`
+> Note: macOS and Linux runtime deployment is not yet adapted or verified, so releases currently target `windows-latest` only.
 
 ## Release Process
 
-### Simple Method
+### Recommended Method (`release:prepare`)
 
-```bash
-npm run release:prepare v1.0.0
+Ensure your working tree is clean, then run:
+
+```powershell
+npm run release:prepare -- v0.2.0
 ```
 
-This will:
+This script will:
 
-1. Check git status is clean
+1. Verify the git working tree is clean
 2. Run all quality checks (`npm run check:all`)
-3. Update versions in `package.json`, `Cargo.toml`, `tauri.conf.json`
-4. Ask if you want to commit and push
+3. Sync the version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, and `package-lock.json`
+4. Run `cargo check --manifest-path src-tauri/Cargo.toml --locked`
+5. Optionally commit, tag (`v0.2.0`), and push `main` + tags to `origin`
 
-Then GitHub Actions will:
+### Manual Method (e.g. Releasing Current Version `v0.1.0`)
 
-1. Build the app for all platforms
-2. Create a draft release
-3. Generate `latest.json` for auto-updates
-4. Upload all installers and signatures
+When `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json` already match the target version:
 
-Finally, manually publish the draft release on GitHub.
-
-### Manual Method
-
-```bash
-# Update versions in package.json, Cargo.toml, tauri.conf.json
+```powershell
 npm run check:all
-git add .
-git commit -m "chore: release v1.0.0"
-git tag v1.0.0
+git tag v0.1.0
 git push origin main --tags
 ```
 
+### Manual Trigger via GitHub Actions
+
+You can also run the **Release Statusline Studio** workflow from GitHub Actions (`workflow_dispatch`) by specifying:
+
+- `version`: Tag name matching `package.json` and `tauri.conf.json` (e.g. `v0.1.0`)
+- `draft`: `false` (default, publishes immediately) or `true`
+- `prerelease`: `false` (default) or `true`
+
+## What GitHub Actions Does
+
+On pushing a `v*` tag or running `workflow_dispatch`:
+
+1. **`verify` job** (`windows-latest`): runs `npm ci` and `npm run check:all`
+2. **`build-and-release` job** (`windows-latest`):
+   - Validates that the tag version matches `package.json` and `src-tauri/tauri.conf.json`
+   - Runs `tauri-apps/tauri-action@v1` with `--bundles nsis,msi --ci`
+   - Uploads `.exe` and `.msi` installers as GitHub Release assets and workflow artifacts
+   - Auto-generates release notes and publishes the GitHub Release
+
+## Local Installer Build
+
+To build Windows installers locally without publishing:
+
+```powershell
+npm run tauri -- build --bundles nsis,msi --ci
+```
+
+Artifacts are written to:
+
+- `src-tauri/target/release/bundle/nsis/Statusline Studio_<version>_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/Statusline Studio_<version>_x64_en-US.msi`
+
 ## Version Strategy
 
-Semantic versioning (`v1.0.0`):
+Semantic versioning (`vX.Y.Z`):
 
-- **Major** (1.x.x): Breaking changes
-- **Minor** (x.1.x): New features, backwards compatible
-- **Patch** (x.x.1): Bug fixes
+- **Major** (`X.0.0`): Breaking changes
+- **Minor** (`x.Y.0`): New features, backwards compatible
+- **Patch** (`x.y.Z`): Bug fixes
 
-All three files must have matching versions:
+All three files must stay in sync:
 
-- `package.json` → `"version": "1.0.0"`
-- `src-tauri/Cargo.toml` → `version = "1.0.0"`
-- `src-tauri/tauri.conf.json` → `"version": "1.0.0"`
+- `package.json` → `"version": "X.Y.Z"`
+- `src-tauri/Cargo.toml` → `version = "X.Y.Z"`
+- `src-tauri/tauri.conf.json` → `"version": "X.Y.Z"`
 
-## Auto-Update System
+## Optional Auto-Updater (Not Enabled)
 
-### Behavior
+Auto-updater is currently disabled (`"createUpdaterArtifacts": false` in `src-tauri/tauri.conf.json`). If enabled later:
 
-- Checks for updates 5 seconds after app launch
-- Shows confirmation dialog when update is available
-- Downloads and installs in background
-- Offers to restart when complete
-- Fails silently on network issues
-
-### Update Flow
-
-```
-App Launch → (5s delay) → Check GitHub → Show Dialog → Download → Install → Restart
-```
-
-### Implementation
-
-```typescript
-// src/App.tsx
-import { check } from '@tauri-apps/plugin-updater'
-import { relaunch } from '@tauri-apps/plugin-process'
-
-useEffect(() => {
-  const checkForUpdates = async () => {
-    try {
-      const update = await check()
-      if (update) {
-        const shouldUpdate = confirm(`Update available: ${update.version}...`)
-        if (shouldUpdate) {
-          await update.downloadAndInstall()
-          if (confirm('Restart to apply update?')) {
-            await relaunch()
-          }
-        }
-      }
-    } catch {
-      // Silent fail - don't bother user with network issues
-    }
-  }
-
-  const timer = setTimeout(checkForUpdates, 5000)
-  return () => clearTimeout(timer)
-}, [])
-```
-
-### Manual Update Check
-
-Users can manually check via:
-
-- **Menu**: App → Check for Updates
-- **Command Palette**: Cmd+K → "Check for Updates"
-
-## Release Artifacts
-
-Each release creates:
-
-- **macOS**: `.dmg` installer
-- **Windows**: `.msi` installer (when configured)
-- **Linux**: `.deb` and `.AppImage` (when configured)
-- **Auto-updater**: `latest.json` manifest and `.sig` signature files
-
-## Security
-
-All updates are cryptographically signed:
-
-1. Private key signs releases during build
-2. Public key in config verifies downloads
-3. Invalid signatures are automatically rejected
-
-## Troubleshooting
-
-| Issue                    | Solution                                              |
-| ------------------------ | ----------------------------------------------------- |
-| Workflow doesn't trigger | Ensure tag starts with `v` and is pushed              |
-| Build fails              | Check GitHub secrets, run `npm run check:all` locally |
-| Updates not detected     | Verify endpoint URL and public key match              |
-| Download fails           | Check signatures, file permissions, disk space        |
+1. Generate signing keys with `npm run tauri -- signer generate`
+2. Add `TAURI_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to GitHub repository Actions secrets
+3. Configure `plugins.updater` and `"createUpdaterArtifacts": true` in `src-tauri/tauri.conf.json`
+4. Set `uploadUpdaterJson: true` and `uploadUpdaterSignatures: true` in `.github/workflows/release.yml`

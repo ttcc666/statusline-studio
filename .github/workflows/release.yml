@@ -1,4 +1,4 @@
-name: 'Release Tauri Template App'
+name: 'Release Statusline Studio'
 
 on:
   push:
@@ -6,37 +6,38 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g., v1.0.0)'
+        description: 'Release tag version (e.g., v0.1.0)'
         required: true
         type: string
+      draft:
+        description: 'Create as draft release instead of publishing immediately'
+        required: false
+        default: false
+        type: boolean
+      prerelease:
+        description: 'Mark release as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: release-${{ inputs.version || github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
 jobs:
-  publish-tauri:
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: 'macos-latest'
-            args: '--bundles app,dmg'
-          - platform: 'windows-latest'
-            args: '--bundles msi'
-          - platform: 'ubuntu-22.04'
-            args: '--bundles appimage'
-
-    runs-on: ${{ matrix.platform }}
+  verify:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 'lts/*'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install Rust stable
@@ -47,37 +48,72 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
 
-      - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run quality gates and tests
+        run: npm run check:all
+
+  build-and-release:
+    needs: verify
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify release version matches config
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ inputs.version || github.ref_name }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          $expected = $env:TAG_NAME.TrimStart('v')
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($pkgVersion -ne $expected -or $tauriVersion -ne $expected) {
+            Write-Error "Version mismatch: tag=$($env:TAG_NAME), package.json=$pkgVersion, tauri.conf.json=$tauriVersion"
+            exit 1
+          }
+          Write-Host "Verified release version: $($env:TAG_NAME)"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
 
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build and release
-        uses: tauri-apps/tauri-action@dev
+      - name: Build Windows installers and publish release
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name || inputs.version }}
-          releaseName: 'Tauri Template App ${{ github.ref_name || inputs.version }}'
+          tagName: ${{ inputs.version || github.ref_name }}
+          releaseName: 'Statusline Studio ${{ inputs.version || github.ref_name }}'
           releaseBody: |
-            ## Tauri Template App ${{ github.ref_name || inputs.version }}
+            ## Statusline Studio ${{ inputs.version || github.ref_name }}
 
-            ### Installation Instructions
-            - **macOS**: Download the `.dmg` file and drag to Applications folder
-            - **Windows**: Download the `.msi` file and run the installer
-            - **Linux**: Download the `.AppImage` file, make it executable (`chmod +x`), and run
+            ### Windows 安装包 / Installers
+            - **NSIS 安装程序（推荐）**：下载 `*_x64-setup.exe` 并运行安装。
+            - **MSI 安装包**：下载 `*_x64_en-US.msi` 并运行安装。
 
-            ### Auto-Updates
-            Existing users will receive automatic update notifications.
+            > 当前版本面向 Windows 平台。更新应用后，如需使用新版状态栏或配置生成逻辑，请在工作台中重新预检并应用对应 CLI 配置。
 
-            **Full Changelog**: https://github.com/${{ github.repository }}/commits/${{ github.ref_name || inputs.version }}
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: true
-          args: ${{ matrix.args }}
+            **Full Changelog**: https://github.com/${{ github.repository }}/commits/${{ inputs.version || github.ref_name }}
+          releaseDraft: ${{ inputs.draft || false }}
+          prerelease: ${{ inputs.prerelease || false }}
+          generateReleaseNotes: true
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+          uploadWorkflowArtifacts: true
+          args: '--bundles nsis,msi --ci'
