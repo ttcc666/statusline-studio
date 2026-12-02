@@ -54,7 +54,7 @@ You can also run the **Release Statusline Studio** workflow from GitHub Actions 
 
 On pushing a `v*` tag or running `workflow_dispatch`:
 
-1. **`verify` job** (`windows-latest`): runs `npm ci` and `npm run check:all`
+1. **`verify` job** (`windows-latest`): runs `typecheck`, `lint`, `ast:lint`, `format:check`, `rust:fmt:check`, `rust:clippy`, and `rust:test` (run full `npm run check:all` locally before tagging, as PowerShell/Python CLI integration tests in `vitest` require a local UTF-8 `chcp 65001` console)
 2. **`build-and-release` job** (`windows-latest`):
    - Validates that the tag version matches `package.json` and `src-tauri/tauri.conf.json`
    - Runs `tauri-apps/tauri-action@v1` with `--bundles nsis,msi --ci`
