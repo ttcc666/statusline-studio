@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUIStore } from '@/store/ui-store'
+import { usePlatform } from '@/hooks/use-platform'
 import { useCommandContext } from '@/hooks/use-command-context'
 import { getAllCommands, executeCommand } from '@/lib/commands'
 import {
@@ -13,8 +14,24 @@ import {
   CommandShortcut,
 } from '@/components/ui/command'
 
+function displayCommandShortcut(
+  shortcut: string,
+  platform: 'macos' | 'windows' | 'linux'
+): string {
+  const isMac = platform === 'macos'
+  if (isMac) {
+    return shortcut
+      .replace(/^Mod\+/i, '⌘')
+      .replace(/^Shift\+/i, '⇧')
+      .replace(/^Alt\+/i, '⌥')
+      .replaceAll('+', '')
+  }
+  return shortcut.replace(/^Mod\+/i, 'Ctrl+').replace(/^⌘\+/i, 'Ctrl+')
+}
+
 export function CommandPalette() {
   const { t } = useTranslation()
+  const platform = usePlatform()
   const commandPaletteOpen = useUIStore(state => state.commandPaletteOpen)
   const setCommandPaletteOpen = useUIStore(state => state.setCommandPaletteOpen)
   const toggleCommandPalette = useUIStore(state => state.toggleCommandPalette)
@@ -58,7 +75,7 @@ export function CommandPalette() {
   // Keyboard shortcut handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
+      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
         toggleCommandPalette()
       }
@@ -98,18 +115,20 @@ export function CommandPalette() {
             {groupCommands.map(command => (
               <CommandItem
                 key={command.id}
-                value={command.id}
+                value={`${command.id} ${t(command.labelKey)} ${(command.keywords ?? []).join(' ')}`}
                 onSelect={() => handleCommandSelect(command.id)}
               >
-                {command.icon && <command.icon className="mr-2 h-4 w-4" />}
+                {command.icon && <command.icon className="me-2 size-4" />}
                 <span>{t(command.labelKey)}</span>
                 {command.descriptionKey && (
-                  <span className="ml-auto text-xs text-muted-foreground">
+                  <span className="ms-auto text-xs text-muted-foreground">
                     {t(command.descriptionKey)}
                   </span>
                 )}
                 {command.shortcut && (
-                  <CommandShortcut>{command.shortcut}</CommandShortcut>
+                  <CommandShortcut>
+                    {displayCommandShortcut(command.shortcut, platform)}
+                  </CommandShortcut>
                 )}
               </CommandItem>
             ))}

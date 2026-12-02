@@ -2,10 +2,15 @@ import { useContext, useEffect, useId, useState, type FormEvent } from 'react'
 import { ControlScopeLockContext } from './scope-context'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ExternalLink, Search, Settings2 } from 'lucide-react'
+import { ExternalLink, Search, Settings2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import {
@@ -62,6 +67,7 @@ export function MarketplacePanel({
   const queryClient = useQueryClient()
   const [source, setSource] = useState('public')
   const [query, setQuery] = useState('')
+  const [pageNumber, setPageNumber] = useState(1)
   const [request, setRequest] = useState<MarketSearch | null>(null)
   const [managing, setManaging] = useState(false)
   const [selected, setSelected] = useState<
@@ -96,6 +102,7 @@ export function MarketplacePanel({
       }
       next = { type: 'github', source: repository, query }
     }
+    setPageNumber(1)
     if (JSON.stringify(next) === JSON.stringify(request)) void results.refetch()
     else setRequest(next)
   }
@@ -138,25 +145,37 @@ export function MarketplacePanel({
               <FieldLabel htmlFor={`${id}-query`}>
                 {t('market.search')}
               </FieldLabel>
-              <Input
-                id={`${id}-query`}
-                name="query"
-                value={query}
-                onChange={event => setQuery(event.target.value)}
-                maxLength={200}
-                type="search"
-                spellCheck={false}
-                autoCapitalize="none"
-                onKeyDown={event => {
-                  if (event.key === 'Enter' && event.nativeEvent.isComposing)
-                    event.preventDefault()
-                }}
-                placeholder={t(
-                  kind === 'mcp'
-                    ? 'market.mcpPlaceholder'
-                    : 'market.skillsPlaceholder'
+              <InputGroup>
+                <InputGroupInput
+                  id={`${id}-query`}
+                  name="query"
+                  value={query}
+                  onChange={event => setQuery(event.target.value)}
+                  maxLength={200}
+                  type="search"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && event.nativeEvent.isComposing)
+                      event.preventDefault()
+                  }}
+                  placeholder={t(
+                    kind === 'mcp'
+                      ? 'market.mcpPlaceholder'
+                      : 'market.skillsPlaceholder'
+                  )}
+                />
+                {query && (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      aria-label={t('common.clearSearch')}
+                      onClick={() => setQuery('')}
+                    >
+                      <X />
+                    </InputGroupButton>
+                  </InputGroupAddon>
                 )}
-              />
+              </InputGroup>
             </Field>
             <Button type="submit" disabled={results.isFetching}>
               <Search data-icon="inline-start" />
@@ -283,19 +302,28 @@ export function MarketplacePanel({
             </Empty>
           )}
           {request?.type === 'registry' && (request.cursor || nextCursor) && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 disabled={!request.cursor}
-                onClick={() => setRequest({ ...request, cursor: null })}
+                onClick={() => {
+                  setPageNumber(1)
+                  setRequest({ ...request, cursor: null })
+                }}
               >
                 {t('market.firstPage')}
               </Button>
+              <span className="px-1 text-xs tabular-nums text-muted-foreground">
+                {t('market.pageNumber', { page: pageNumber })}
+              </span>
               <Button
                 variant="outline"
                 disabled={!nextCursor}
                 onClick={() => {
-                  if (nextCursor) setRequest({ ...request, cursor: nextCursor })
+                  if (nextCursor) {
+                    setPageNumber(current => current + 1)
+                    setRequest({ ...request, cursor: nextCursor })
+                  }
                 }}
               >
                 {t('market.nextPage')}

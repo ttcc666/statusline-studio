@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   AlertDialog,
@@ -38,7 +39,7 @@ export function ProviderConfirmation({
       }}
     >
       <AlertDialogContent
-        className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"
+        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
         onOpenAutoFocus={() => {
           opener.current = document.activeElement as HTMLElement
         }}
@@ -50,7 +51,7 @@ export function ProviderConfirmation({
           if (busy) event.preventDefault()
         }}
       >
-        <AlertDialogHeader>
+        <AlertDialogHeader className="shrink-0 border-b px-6 py-5">
           <AlertDialogTitle>
             {t(
               removing
@@ -66,37 +67,41 @@ export function ProviderConfirmation({
               : t('providers.reviewDescription')}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {plan && !plan.changes.length && (
-          <p className="mt-3 text-sm">{t('providers.sameConfiguration')}</p>
-        )}
-        {plan && (
-          <ul className="my-5 space-y-3">
-            {plan.changes.map(change => (
-              <li key={change.path} className="rounded-lg border p-3">
-                <p
-                  className="break-all font-mono text-xs select-text"
-                  dir="ltr"
-                >
-                  {change.path}
-                </p>
-                <ul className="mt-2 list-inside list-disc text-sm text-muted-foreground">
-                  {change.fields.map(field => (
-                    <li key={field}>{field}</li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        )}
-        {error && (
-          <p role="alert" className="my-3 text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <p role="status" className="min-h-6 text-sm text-muted-foreground">
-          {busy ? t('providers.applying') : ''}
-        </p>
-        <AlertDialogFooter>
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-6">
+          {plan && !plan.changes.length && (
+            <p className="text-sm">{t('providers.sameConfiguration')}</p>
+          )}
+          {plan && plan.changes.length > 0 && (
+            <ul className="space-y-3">
+              {plan.changes.map(change => (
+                <li key={change.path} className="rounded-lg border bg-card p-3">
+                  <p
+                    className="break-all font-mono text-xs select-text"
+                    dir="ltr"
+                  >
+                    {change.path}
+                  </p>
+                  <ul className="mt-2 list-inside list-disc text-sm text-muted-foreground">
+                    {change.fields.map(field => (
+                      <li key={field}>{field}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          {busy && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t('providers.applying')}
+            </p>
+          )}
+        </div>
+        <AlertDialogFooter className="shrink-0 border-t bg-card px-6 py-4">
           <AlertDialogCancel
             aria-disabled={busy}
             className="aria-disabled:opacity-50"
@@ -112,6 +117,9 @@ export function ProviderConfirmation({
             disabled={busy}
             onClick={onConfirm}
           >
+            {busy && (
+              <LoaderCircle className="animate-spin" data-icon="inline-start" />
+            )}
             {t(removing ? 'providers.delete' : 'studio.apply')}
           </Button>
         </AlertDialogFooter>

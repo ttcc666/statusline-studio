@@ -1,16 +1,17 @@
 import { useTranslation } from 'react-i18next'
-import { Monitor, ScanLine } from 'lucide-react'
+import { CheckCircle2, Monitor, ScanLine, TriangleAlert } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Item,
   ItemContent,
-  ItemDescription,
   ItemGroup,
   ItemMedia,
   ItemTitle,
 } from '@/components/ui/item'
 import { cliNames } from '@/lib/statusline/model'
 import type { ClientVersion, ControlStatus } from '@/lib/tauri-bindings'
+import { CopyControlValue } from './CopyControlValue'
 
 export function ClientPanel({
   targets,
@@ -41,7 +42,7 @@ export function ClientPanel({
           </p>
         </div>
         <Button variant="outline" disabled={disabled} onClick={onDetect}>
-          <ScanLine />
+          <ScanLine data-icon="inline-start" />
           {t('control.detect')}
         </Button>
       </div>
@@ -59,31 +60,55 @@ export function ClientPanel({
                 <Monitor />
               </ItemMedia>
               <ItemContent>
-                <ItemTitle>{cliNames[target.cli]}</ItemTitle>
-                <ItemDescription className="text-xs">
-                  {version?.version ??
-                    version?.error ??
-                    t('control.versionUnknown')}
-                </ItemDescription>
+                <ItemTitle className="flex-wrap">
+                  <span>{cliNames[target.cli]}</span>
+                  {version?.version ? (
+                    <Badge variant="success">
+                      <CheckCircle2 aria-hidden="true" />
+                      {version.version}
+                    </Badge>
+                  ) : version?.error ? (
+                    <Badge variant="destructive">
+                      <TriangleAlert aria-hidden="true" />
+                      {version.error}
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary">
+                      {t('control.versionUnknown')}
+                    </Badge>
+                  )}
+                </ItemTitle>
               </ItemContent>
-              <dl className="grid w-full grid-cols-[5rem_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm">
+              <dl className="grid w-full grid-cols-[5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-sm">
                 <dt className="text-muted-foreground">
                   {t('control.mcpPath')}
                 </dt>
-                <dd
-                  dir="ltr"
-                  className="break-all font-mono text-xs leading-relaxed select-text"
-                >
-                  {target.mcpPath}
+                <dd className="flex flex-wrap items-center gap-2">
+                  <code
+                    dir="ltr"
+                    className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed select-text"
+                  >
+                    {target.mcpPath}
+                  </code>
+                  <CopyControlValue
+                    value={target.mcpPath}
+                    label={`${cliNames[target.cli]} ${t('control.mcpPath')} · ${t('control.copyPath')}`}
+                  />
                 </dd>
                 <dt className="text-muted-foreground">
                   {t('control.skillsPath')}
                 </dt>
-                <dd
-                  dir="ltr"
-                  className="break-all font-mono text-xs leading-relaxed select-text"
-                >
-                  {target.skillsPath}
+                <dd className="flex flex-wrap items-center gap-2">
+                  <code
+                    dir="ltr"
+                    className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed select-text"
+                  >
+                    {target.skillsPath}
+                  </code>
+                  <CopyControlValue
+                    value={target.skillsPath}
+                    label={`${cliNames[target.cli]} ${t('control.skillsPath')} · ${t('control.copyPath')}`}
+                  />
                 </dd>
               </dl>
               {target.error && (

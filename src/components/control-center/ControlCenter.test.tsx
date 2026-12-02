@@ -11,6 +11,7 @@ import i18n from '@/i18n/config'
 import { ControlCenter } from './ControlCenter'
 import { McpEditor } from './McpEditor'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
+import { useUIStore } from '@/store/ui-store'
 
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ writeText: vi.fn() }))
 
@@ -719,6 +720,46 @@ describe('Control center', () => {
       expect(commands.applyControlPlan).toHaveBeenCalledWith(19, null)
     )
   })
+
+  it('filters_library_by_deployment_status_and_respects_global_sidebar_toggle', async () => {
+    const fixture = structuredClone(status)
+    fixture.resources.push({
+      ...resourceFixture,
+      id: 'mcp_conflict',
+      name: 'conflicted-server',
+      statuses: [{ cli: 'agy', state: 'conflict' }],
+    })
+    vi.mocked(commands.readControlCenter).mockResolvedValue({
+      status: 'ok',
+      data: fixture,
+    })
+    useUIStore.getState().setLeftSidebarVisible(true)
+    const user = userEvent.setup()
+    render(<ControlCenter />)
+    await screen.findByText('conflicted-server')
+    await user.click(screen.getByRole('combobox', { name: 'Filter by status' }))
+    await user.click(
+      await screen.findByRole('option', { name: 'External change' })
+    )
+    expect(screen.getByText('conflicted-server')).toBeInTheDocument()
+    expect(screen.queryByText('docs')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('combobox', { name: 'Filter by status' }))
+    await user.click(
+      await screen.findByRole('option', { name: 'Files deployed' })
+    )
+    expect(screen.getByText('No matching resources')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByText('docs')).toBeInTheDocument()
+    expect(screen.getByText('conflicted-server')).toBeInTheDocument()
+
+    useUIStore.getState().setLeftSidebarVisible(false)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('tablist', { name: 'Control center sections' })
+      ).not.toBeInTheDocument()
+    )
+    useUIStore.getState().setLeftSidebarVisible(true)
+  })
 })
 
 describe('Project installations', () => {
@@ -1007,6 +1048,24 @@ describe('MCP input boundary', () => {
         expect.objectContaining({ headers: {} }),
         null
       )
+    )
+  })
+
+  it('appends stdio arguments and header key-value pairs via helper controls', async () => {
+    const user = userEvent.setup()
+    render(<McpEditor onSaved={vi.fn()} onClose={vi.fn()} />)
+    await user.type(screen.getByLabelText('Key'), 'X-Api-Key')
+    await user.type(screen.getByLabelText('Value'), 'secret-val')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    expect(
+      screen.getByLabelText('HTTP headers (JSON object, optional)')
+    ).toHaveValue(JSON.stringify({ 'X-Api-Key': 'secret-val' }, null, 2))
+
+    await user.click(screen.getByRole('radio', { name: 'stdio' }))
+    await user.type(screen.getByRole('textbox', { name: 'Add arg' }), '--stdio')
+    await user.click(screen.getByRole('button', { name: 'Add arg' }))
+    expect(screen.getByLabelText('Arguments (JSON string array)')).toHaveValue(
+      '["--stdio"]'
     )
   })
 })

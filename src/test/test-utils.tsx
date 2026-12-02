@@ -5,9 +5,11 @@ import { I18nextProvider } from 'react-i18next'
 import i18n from '@/i18n/config'
 import {
   ThemeProviderContext,
+  type ResolvedTheme,
   type Theme,
   type ThemeProviderState,
 } from '@/lib/theme-context'
+import { TooltipProvider } from '@/components/ui/tooltip'
 
 const createTestQueryClient = () =>
   new QueryClient({
@@ -30,9 +32,11 @@ interface AllTheProvidersProps {
  */
 function MockThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>('light')
+  const resolvedTheme: ResolvedTheme = theme === 'dark' ? 'dark' : 'light'
 
   const value: ThemeProviderState = {
     theme,
+    resolvedTheme,
     setTheme,
   }
 
@@ -49,7 +53,9 @@ const AllTheProviders = ({ children }: AllTheProvidersProps) => {
   return (
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <MockThemeProvider>{children}</MockThemeProvider>
+        <MockThemeProvider>
+          <TooltipProvider delayDuration={0}>{children}</TooltipProvider>
+        </MockThemeProvider>
       </I18nextProvider>
     </QueryClientProvider>
   )

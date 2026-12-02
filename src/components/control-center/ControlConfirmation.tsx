@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   AlertDialog,
@@ -122,6 +123,9 @@ export function ControlConfirmation({
             variant={removing ? 'destructive' : 'default'}
             onClick={onConfirm}
           >
+            {busy && (
+              <LoaderCircle className="animate-spin" data-icon="inline-start" />
+            )}
             {t(
               busy
                 ? 'control.applying'

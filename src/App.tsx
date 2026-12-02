@@ -14,6 +14,7 @@ import './App.css'
 import { MainWindow } from './components/layout/MainWindow'
 import { ThemeProvider } from './components/ThemeProvider'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { TooltipProvider } from './components/ui/tooltip'
 import { useSquareCornersEffect } from './hooks/useSquareCornersEffect'
 
 function App() {
@@ -84,7 +85,11 @@ function App() {
 
   return (
     <ErrorBoundary>
-      <ThemeProvider>{initialized && <MainWindow />}</ThemeProvider>
+      <ThemeProvider>
+        <TooltipProvider delayDuration={300}>
+          {initialized && <MainWindow />}
+        </TooltipProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   )
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { commands } from '@/lib/tauri-bindings'
@@ -41,6 +42,7 @@ function applyTheme() {
 }
 
 export default function QuickPaneApp() {
+  const { t } = useTranslation()
   const [text, setText] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -115,8 +117,8 @@ export default function QuickPaneApp() {
         type="text"
         value={text}
         onChange={e => setText(e.target.value)}
-        placeholder="Enter text..."
-        aria-label="Quick entry"
+        placeholder={t('quickPane.placeholder')}
+        aria-label={t('quickPane.label')}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"

@@ -1,12 +1,26 @@
-import { useLayoutEffect, useState, useRef } from 'react'
+import { useLayoutEffect, useState, useRef, useSyncExternalStore } from 'react'
 import { emit } from '@tauri-apps/api/event'
-import { ThemeProviderContext, type Theme } from '@/lib/theme-context'
+import {
+  ThemeProviderContext,
+  type ResolvedTheme,
+  type Theme,
+} from '@/lib/theme-context'
 import { usePreferences } from '@/services/preferences'
 
 interface ThemeProviderProps {
   children: React.ReactNode
   defaultTheme?: Theme
   storageKey?: string
+}
+
+function subscribeSystemDark(callback: () => void) {
+  const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+  mediaQuery.addEventListener('change', callback)
+  return () => mediaQuery.removeEventListener('change', callback)
+}
+
+function getSystemDarkSnapshot() {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
 export function ThemeProvider({
@@ -17,6 +31,11 @@ export function ThemeProvider({
 }: ThemeProviderProps) {
   const [theme, setTheme] = useState<Theme>(
     () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
+  )
+  const systemDark = useSyncExternalStore(
+    subscribeSystemDark,
+    getSystemDarkSnapshot,
+    () => false
   )
 
   // Load theme from persistent preferences
@@ -33,28 +52,18 @@ export function ThemeProvider({
     }
   }, [preferences?.theme])
 
+  const resolvedTheme: ResolvedTheme =
+    theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
+
   useLayoutEffect(() => {
     const root = window.document.documentElement
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-
-    const applyTheme = (isDark: boolean) => {
-      root.classList.remove('light', 'dark')
-      root.classList.add(isDark ? 'dark' : 'light')
-    }
-
-    if (theme === 'system') {
-      applyTheme(mediaQuery.matches)
-
-      const handleChange = (e: MediaQueryListEvent) => applyTheme(e.matches)
-      mediaQuery.addEventListener('change', handleChange)
-      return () => mediaQuery.removeEventListener('change', handleChange)
-    }
-
-    applyTheme(theme === 'dark')
-  }, [theme])
+    root.classList.remove('light', 'dark')
+    root.classList.add(resolvedTheme)
+  }, [resolvedTheme])
 
   const value = {
     theme,
+    resolvedTheme,
     setTheme: (newTheme: Theme) => {
       localStorage.setItem(storageKey, newTheme)
       setTheme(newTheme)

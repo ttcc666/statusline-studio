@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
+  ChevronDown,
   Download,
   FolderOpen,
   Plug,
   Plus,
   Search,
+  X,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,6 +22,7 @@ import {
 import {
   InputGroup,
   InputGroupAddon,
+  InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group'
 import {
@@ -75,16 +78,29 @@ export function ResourcePanel({
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
   const [client, setClient] = useState('all')
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'pending' | 'conflict' | 'deployed'
+  >('all')
   const [view, setView] = useState('library')
   const [selectedOnly, setSelectedOnly] = useState(false)
   const library = data.resources.filter(item => item.kind === kind)
   const discovered = data.existing.filter(item => item.kind === kind)
   const query = search.trim().toLowerCase()
+  const matchesStatus = (item: ResourceSummary) => {
+    if (statusFilter === 'all') return true
+    if (statusFilter === 'pending') {
+      return item.statuses.some(
+        entry => entry.state !== 'inactive' && entry.state !== 'deployed'
+      )
+    }
+    return item.statuses.some(entry => entry.state === statusFilter)
+  }
   const resources = library.filter(
     item =>
       item.name.toLowerCase().includes(query) &&
       (!selectedOnly || item.targets.length > 0) &&
-      (client === 'all' || item.targets.some(target => target === client))
+      (client === 'all' || item.targets.some(target => target === client)) &&
+      matchesStatus(item)
   )
   const existing = discovered.filter(
     item =>
@@ -92,7 +108,12 @@ export function ResourcePanel({
       (client === 'all' || item.cli === client)
   )
   const filtered =
-    !!query || client !== 'all' || (view === 'library' && selectedOnly)
+    !!query ||
+    client !== 'all' ||
+    (view === 'library' && (selectedOnly || statusFilter !== 'all'))
+  const hasDeployed = resources.some(item =>
+    item.statuses.some(entry => entry.state === 'deployed')
+  )
   const Icon = kind === 'mcp' ? Plug : BookOpen
   const empty = (
     <Empty className="min-h-48 border border-dashed">
@@ -113,6 +134,7 @@ export function ResourcePanel({
           onClick={() => {
             setSearch('')
             setClient('all')
+            setStatusFilter('all')
             setSelectedOnly(false)
           }}
         >
@@ -180,6 +202,16 @@ export function ResourcePanel({
               <InputGroupAddon>
                 <Search />
               </InputGroupAddon>
+              {search && (
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton
+                    aria-label={t('common.clearSearch')}
+                    onClick={() => setSearch('')}
+                  >
+                    <X />
+                  </InputGroupButton>
+                </InputGroupAddon>
+              )}
             </InputGroup>
             <Select value={client} onValueChange={setClient}>
               <SelectTrigger
@@ -199,6 +231,39 @@ export function ResourcePanel({
                 </SelectGroup>
               </SelectContent>
             </Select>
+            {view === 'library' && (
+              <Select
+                value={statusFilter}
+                onValueChange={value =>
+                  setStatusFilter(
+                    value as 'all' | 'pending' | 'conflict' | 'deployed'
+                  )
+                }
+              >
+                <SelectTrigger
+                  aria-label={t('control.statusFilter')}
+                  className="w-40"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="all">
+                      {t('control.statusAll')}
+                    </SelectItem>
+                    <SelectItem value="pending">
+                      {t('control.statusPending')}
+                    </SelectItem>
+                    <SelectItem value="conflict">
+                      {t('control.state.conflict')}
+                    </SelectItem>
+                    <SelectItem value="deployed">
+                      {t('control.state.written')}
+                    </SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            )}
           </div>
         )}
         <TabsContent
@@ -216,7 +281,7 @@ export function ResourcePanel({
                 {t('project.selectedOnly')}
               </FieldLabel>
             </Field>
-            <span className="text-sm text-muted-foreground">
+            <span className="text-sm tabular-nums text-muted-foreground">
               {t('control.resultCount', {
                 shown: resources.length,
                 total: library.length,
@@ -224,25 +289,38 @@ export function ResourcePanel({
             </span>
           </div>
           {resources.length ? (
-            <ItemGroup className="gap-3" aria-label={t('control.library')}>
-              {resources.map(resource => (
-                <ResourceEntry
-                  key={resource.id}
-                  resource={resource}
-                  locked={locked}
-                  onEdit={() => onEdit(resource)}
-                  onRemove={() => onRemove(resource)}
-                  onTargets={targets => onTargets(resource, targets)}
-                />
-              ))}
-            </ItemGroup>
+            <>
+              <ItemGroup className="gap-3" aria-label={t('control.library')}>
+                {resources.map(resource => (
+                  <ResourceEntry
+                    key={resource.id}
+                    resource={resource}
+                    locked={locked}
+                    onEdit={() => onEdit(resource)}
+                    onRemove={() => onRemove(resource)}
+                    onTargets={targets => onTargets(resource, targets)}
+                  />
+                ))}
+              </ItemGroup>
+              {hasDeployed && (
+                <p className="text-xs text-muted-foreground">
+                  {t('control.activationUnverified')}
+                </p>
+              )}
+            </>
           ) : (
             empty
           )}
-          <details className="text-sm text-muted-foreground">
-            <summary className="min-h-8 cursor-pointer rounded-sm py-1 focus-visible:outline-2 focus-visible:outline-ring">
-              {t('control.libraryRules')}
-            </summary>
+          <details className="group/rules text-sm text-muted-foreground">
+            <Button asChild variant="ghost" size="sm">
+              <summary className="list-none [&::-webkit-details-marker]:hidden">
+                <ChevronDown
+                  data-icon="inline-start"
+                  className="group-open/rules:rotate-180"
+                />
+                {t('control.libraryRules')}
+              </summary>
+            </Button>
             <div className="flex flex-col gap-2 pt-2">
               <p>{t('project.libraryHelp')}</p>
               <p>{t('control.workflow')}</p>

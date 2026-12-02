@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
@@ -44,7 +45,7 @@ export function PluginConfirmation({
       }}
     >
       <AlertDialogContent
-        className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-2xl"
+        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
         onOpenAutoFocus={() => {
           opener.current = document.activeElement as HTMLElement
         }}
@@ -53,7 +54,7 @@ export function PluginConfirmation({
           opener.current?.focus()
         }}
       >
-        <AlertDialogHeader>
+        <AlertDialogHeader className="shrink-0 border-b px-6 py-5">
           <AlertDialogTitle>
             {t(
               plan.approvalCommand
@@ -65,19 +66,23 @@ export function PluginConfirmation({
             {t('plugins.reviewHelp')}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-6">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-            <dt>{t('plugins.client')}</dt>
+            <dt className="text-muted-foreground">{t('plugins.client')}</dt>
             <dd>{cliNames[plan.request.cli]}</dd>
-            <dt>{t('plugins.operation')}</dt>
+            <dt className="text-muted-foreground">{t('plugins.operation')}</dt>
             <dd>{t(`plugins.action.${plan.request.action}`)}</dd>
-            <dt>{t('plugins.target')}</dt>
-            <dd className="break-all select-text">{plan.request.target}</dd>
-            <dt>{t('plugins.scope')}</dt>
+            <dt className="text-muted-foreground">{t('plugins.target')}</dt>
+            <dd className="break-all font-mono text-xs select-text">
+              {plan.request.target}
+            </dd>
+            <dt className="text-muted-foreground">{t('plugins.scope')}</dt>
             <dd>{t('plugins.userScope')}</dd>
             {plugin?.version && (
               <>
-                <dt>{t('plugins.version')}</dt>
+                <dt className="text-muted-foreground">
+                  {t('plugins.version')}
+                </dt>
                 <dd>{plugin.version}</dd>
               </>
             )}
@@ -110,7 +115,7 @@ export function PluginConfirmation({
             <p className="text-sm font-medium">{t('plugins.arguments')}</p>
             <pre
               dir="ltr"
-              className="overflow-x-auto rounded-md border p-3 text-xs select-text"
+              className="overflow-x-auto rounded-md border bg-muted/30 p-3 font-mono text-xs select-text"
             >
               {JSON.stringify(plan.args, null, 2)}
             </pre>
@@ -134,12 +139,12 @@ export function PluginConfirmation({
             </p>
           )}
           {busy && (
-            <p role="status" className="text-sm">
+            <p role="status" className="text-sm text-muted-foreground">
               {t('plugins.running')}
             </p>
           )}
         </div>
-        <AlertDialogFooter>
+        <AlertDialogFooter className="shrink-0 border-t bg-card px-6 py-4">
           {busy ? (
             <Button type="button" variant="outline" onClick={onCancel}>
               {t('plugins.stop')}
@@ -153,6 +158,9 @@ export function PluginConfirmation({
             disabled={busy}
             onClick={onConfirm}
           >
+            {busy && (
+              <LoaderCircle className="animate-spin" data-icon="inline-start" />
+            )}
             {t(
               plan.approvalCommand ? 'plugins.acceptCommand' : 'plugins.execute'
             )}

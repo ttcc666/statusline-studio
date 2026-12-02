@@ -11,6 +11,7 @@ import {
   Puzzle,
   RefreshCw,
   TriangleAlert,
+  X,
 } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -40,6 +41,7 @@ import {
 import { ControlScopeContext, ControlScopeLockContext } from './scope-context'
 import { controlActions } from '@/lib/commands/control-center-commands'
 import { CLIS } from '@/lib/statusline/model'
+import { useUIStore } from '@/store/ui-store'
 import type {
   ClientVersion,
   ControlPlan,
@@ -76,6 +78,7 @@ function ControlWorkspace({
   onScopeChange: (scope: string | null) => void
 }) {
   const { t } = useTranslation()
+  const sidebarVisible = useUIStore(state => state.leftSidebarVisible)
   const queryClient = useQueryClient()
   const scopes = useQuery(controlScopesQuery)
   const status = useQuery(controlCenterQuery(scope))
@@ -166,7 +169,12 @@ function ControlWorkspace({
                 disabled={scopeLocked}
                 onClick={() => void act(refresh)}
               >
-                <RefreshCw />
+                <RefreshCw
+                  className={
+                    status.isFetching || busy ? 'animate-spin' : undefined
+                  }
+                  data-icon="inline-start"
+                />
                 {t('control.refresh')}
               </Button>
             )}
@@ -280,48 +288,50 @@ function ControlWorkspace({
           orientation="vertical"
           className="min-h-0 flex-1 gap-0"
         >
-          <aside className="flex w-48 shrink-0 flex-col gap-5 border-e bg-muted/20 p-3">
-            <TabsList
-              aria-label={t('control.sections')}
-              className="w-full gap-1 bg-transparent p-0"
-            >
-              {(
-                [
-                  ['mcp', Plug, 'control.kind.mcp'],
-                  ['skill', BookOpen, 'control.kind.skill'],
-                  ['plugins', Puzzle, 'plugins.title'],
-                  ['clients', Monitor, 'control.clientsTab'],
-                  ['sync', RefreshCw, 'control.syncTab'],
-                ] as const
-              ).map(([value, Icon, label]) => (
-                <TabsTrigger
-                  key={value}
-                  value={value}
-                  disabled={pluginLocked}
-                  className="h-auto min-h-10 flex-none justify-start gap-2 px-3 py-2 data-[state=active]:border-s-2 data-[state=active]:border-s-primary"
-                >
-                  <Icon />
-                  <span>{t(label)}</span>
-                  {(value === 'mcp' || value === 'skill') && data && (
-                    <span className="ms-auto text-xs tabular-nums text-muted-foreground">
-                      {
-                        data.resources.filter(item => item.kind === value)
-                          .length
-                      }
-                    </span>
-                  )}
-                  {value === 'sync' && pending.length > 0 && (
-                    <Badge variant="secondary" className="ms-auto tabular-nums">
-                      {pending.length}
-                    </Badge>
-                  )}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <p className="mt-auto px-3 text-xs leading-relaxed text-muted-foreground">
-              {t('control.navigationHelp')}
-            </p>
-          </aside>
+          {sidebarVisible && (
+            <aside className="flex w-48 shrink-0 flex-col gap-5 border-e bg-sidebar p-3">
+              <TabsList
+                aria-label={t('control.sections')}
+                className="w-full gap-1 bg-transparent p-0"
+              >
+                {(
+                  [
+                    ['mcp', Plug, 'control.kind.mcp'],
+                    ['skill', BookOpen, 'control.kind.skill'],
+                    ['plugins', Puzzle, 'plugins.title'],
+                    ['clients', Monitor, 'control.clientsTab'],
+                    ['sync', RefreshCw, 'control.syncTab'],
+                  ] as const
+                ).map(([value, Icon, label]) => (
+                  <TabsTrigger
+                    key={value}
+                    value={value}
+                    disabled={pluginLocked}
+                    className="h-auto min-h-10 flex-none justify-start gap-2 px-3 py-2 data-[state=active]:border-s-2 data-[state=active]:border-s-primary data-[state=active]:bg-sidebar-accent data-[state=active]:text-sidebar-accent-foreground"
+                  >
+                    <Icon />
+                    <span>{t(label)}</span>
+                    {(value === 'mcp' || value === 'skill') && data && (
+                      <span className="ms-auto text-xs tabular-nums text-muted-foreground">
+                        {
+                          data.resources.filter(item => item.kind === value)
+                            .length
+                        }
+                      </span>
+                    )}
+                    {value === 'sync' && pending.length > 0 && (
+                      <Badge variant="info" className="ms-auto tabular-nums">
+                        {pending.length}
+                      </Badge>
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <p className="mt-auto px-3 text-xs leading-relaxed text-muted-foreground">
+                {t('control.navigationHelp')}
+              </p>
+            </aside>
+          )}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               <div className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
@@ -383,9 +393,23 @@ function ControlWorkspace({
                     </Alert>
                   )}
                 {section !== 'plugins' && message && (
-                  <Alert role="status">
-                    <CheckCircle2 />
-                    <AlertDescription>{message}</AlertDescription>
+                  <Alert
+                    role="status"
+                    className="border-success/30 bg-success-subtle text-success-foreground"
+                  >
+                    <CheckCircle2 className="text-success" />
+                    <AlertDescription className="flex items-center justify-between gap-2 text-success-foreground">
+                      <span>{message}</span>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="size-6 shrink-0 text-success-foreground hover:bg-success/15"
+                        aria-label={t('common.close')}
+                        onClick={() => setMessage('')}
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                    </AlertDescription>
                   </Alert>
                 )}
                 {section !== 'plugins' && data?.recoveryPending && (

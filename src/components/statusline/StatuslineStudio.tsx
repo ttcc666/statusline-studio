@@ -7,10 +7,13 @@ import {
 } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
+  Boxes,
   FileCode2,
   ChevronDown,
+  LoaderCircle,
   RotateCcw,
   Save,
+  Server,
   Terminal,
   Upload,
   FolderOpen,
@@ -80,13 +83,15 @@ function Workbench({
   cli,
   unsaved,
   onChange,
+  onDirtyChange,
 }: {
   cli: Cli
   unsaved?: Draft
   onChange: (draft: Draft | undefined) => void
+  onDirtyChange: (cli: Cli, dirty: boolean) => void
 }) {
   const { t } = useTranslation()
-  const { theme } = useTheme()
+  const { resolvedTheme } = useTheme()
   const queryClient = useQueryClient()
   const options = statuslineQuery(cli)
   const status = useQuery(options)
@@ -100,6 +105,9 @@ function Workbench({
         ? readDraft(cli, JSON.stringify(unsaved))
         : unsaved
     ) !== status.data.draft
+  useEffect(() => {
+    onDirtyChange(cli, dirty)
+  }, [cli, dirty, onDirtyChange])
   const workspace = useRef<HTMLElement>(null)
   const [compact, setCompact] = useState(false)
   const [sourcePreference, setSourcePreference] = useState(() =>
@@ -109,7 +117,7 @@ function Workbench({
     sourcePreference === null ? !compact : sourcePreference === 'true'
   useEffect(() => {
     const observer = new ResizeObserver(entries => {
-      for (const entry of entries) setCompact(entry.contentRect.width < 900)
+      for (const entry of entries) setCompact(entry.contentRect.width < 760)
     })
     if (workspace.current) observer.observe(workspace.current)
     return () => observer.disconnect()
@@ -259,11 +267,24 @@ function Workbench({
             ref={saveAction}
             variant="outline"
             size="sm"
+            className={cn(
+              dirty && 'border-primary/50 bg-accent/50 text-accent-foreground'
+            )}
             disabled={save.isPending || status.isPending}
             onClick={() => save.mutate(draft)}
           >
-            <Save data-icon="inline-start" />
+            {save.isPending ? (
+              <LoaderCircle className="animate-spin" data-icon="inline-start" />
+            ) : (
+              <Save data-icon="inline-start" />
+            )}
             {t('studio.save')}
+            {dirty && (
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-primary"
+              />
+            )}
           </Button>
           <Button
             variant="outline"
@@ -462,25 +483,48 @@ function Workbench({
               defaultSize={compact ? 40 : 45}
             >
               <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-card/50 p-4">
-                <div className="flex shrink-0 items-center justify-between">
-                  <h2 className="flex items-center gap-2 text-sm font-semibold">
-                    <Terminal className="size-4" />
-                    {t(real ? 'studio.realPreview' : 'studio.simulatedPreview')}
-                  </h2>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDarkTerminal(!darkTerminal)}
-                  >
-                    {darkTerminal ? (
-                      <Sun data-icon="inline-start" />
-                    ) : (
-                      <Moon data-icon="inline-start" />
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold">
+                      <Terminal className="size-4" />
+                      {t(
+                        real ? 'studio.realPreview' : 'studio.simulatedPreview'
+                      )}
+                    </h2>
+                    {!isCodex && (
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-[11px] text-muted-foreground"
+                      >
+                        {draft.sim.columns} cols
+                      </Badge>
                     )}
-                    {darkTerminal
-                      ? t('studio.lightTerminal')
-                      : t('studio.darkTerminal')}
-                  </Button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {real && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setRealPreview(null)}
+                      >
+                        {t('studio.useSimulation')}
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDarkTerminal(!darkTerminal)}
+                    >
+                      {darkTerminal ? (
+                        <Sun data-icon="inline-start" />
+                      ) : (
+                        <Moon data-icon="inline-start" />
+                      )}
+                      {darkTerminal
+                        ? t('studio.lightTerminal')
+                        : t('studio.darkTerminal')}
+                    </Button>
+                  </div>
                 </div>
                 <div
                   className={cn(
@@ -571,12 +615,7 @@ function Workbench({
                     <SourcePanel
                       key={sources.map(source => source.name).join(',')}
                       sources={sources}
-                      darkMode={
-                        theme === 'dark' ||
-                        (theme === 'system' &&
-                          window.matchMedia('(prefers-color-scheme: dark)')
-                            .matches)
-                      }
+                      darkMode={resolvedTheme === 'dark'}
                     />
                   </div>
                 )}
@@ -677,6 +716,12 @@ function Workbench({
                 if (plan) apply.mutate(plan.id)
               }}
             >
+              {apply.isPending && (
+                <LoaderCircle
+                  className="animate-spin"
+                  data-icon="inline-start"
+                />
+              )}
               {t('studio.apply')}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -690,21 +735,23 @@ function Workbench({
       >
         <AlertDialogContent
           onCloseAutoFocus={focusAction}
-          className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
+          className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
         >
-          <AlertDialogHeader>
+          <AlertDialogHeader className="shrink-0 border-b px-6 py-5">
             <AlertDialogTitle>{t('studio.restore')}</AlertDialogTitle>
             <AlertDialogDescription>
               {t('studio.restoreDescription')}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <code
-            className="rounded-md border bg-muted/50 p-3 break-all text-xs select-text"
-            dir="ltr"
-          >
-            {status.data?.backupPath}
-          </code>
-          <AlertDialogFooter>
+          <div className="min-h-0 overflow-y-auto p-6">
+            <code
+              className="block rounded-md border bg-muted/50 p-3 break-all text-xs select-text"
+              dir="ltr"
+            >
+              {status.data?.backupPath}
+            </code>
+          </div>
+          <AlertDialogFooter className="shrink-0 border-t bg-card px-6 py-4">
             <AlertDialogCancel disabled={rollback.isPending}>
               {t('studio.cancel')}
             </AlertDialogCancel>
@@ -715,6 +762,12 @@ function Workbench({
                 rollback.mutate()
               }}
             >
+              {rollback.isPending && (
+                <LoaderCircle
+                  className="animate-spin"
+                  data-icon="inline-start"
+                />
+              )}
               {t('studio.restore')}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -732,99 +785,114 @@ export function StatuslineStudio() {
   const view = useUIStore(state => state.studioView)
   const setView = useUIStore(state => state.setStudioView)
   const [drafts, setDrafts] = useState<Partial<Record<Cli, Draft>>>({})
+  const [dirtyClis, setDirtyClis] = useState<Partial<Record<Cli, boolean>>>({})
+  const handleDirtyChange = (target: Cli, isDirty: boolean) => {
+    setDirtyClis(current =>
+      Boolean(current[target]) === isDirty
+        ? current
+        : { ...current, [target]: isDirty }
+    )
+  }
   return (
-    <div className="flex h-full min-h-0">
-      {navigationVisible && view !== 'control' && (
-        <aside className="flex w-44 shrink-0 flex-col gap-4 border-e bg-card p-3 pt-5">
-          <h2 className="px-2 text-xs font-semibold text-muted-foreground">
-            {t('studio.workspaces')}
-          </h2>
-          <nav
-            className="flex flex-col gap-1"
-            aria-label={t('studio.workspaces')}
-          >
-            {CLIS.map(target => (
-              <Button
-                key={target}
-                variant={cli === target ? 'secondary' : 'ghost'}
-                aria-current={cli === target ? 'page' : undefined}
-                onClick={() => setCli(target)}
-                className={cn(
-                  'justify-start',
-                  cli === target &&
-                    'bg-sidebar-accent text-sidebar-accent-foreground'
-                )}
-              >
-                {target === 'codex' ? (
-                  <span
-                    aria-hidden="true"
-                    data-icon="inline-start"
-                    className="pointer-events-none size-4 shrink-0 bg-current [forced-color-adjust:none]"
-                    style={{
-                      mask: `url(${cliIcons[target]}) center / contain no-repeat`,
-                    }}
-                  />
-                ) : (
-                  <img
-                    src={cliIcons[target]}
-                    alt=""
-                    width={16}
-                    height={16}
-                    data-icon="inline-start"
-                    className="pointer-events-none size-4 shrink-0"
-                  />
-                )}
-                {cliNames[target]}
-              </Button>
-            ))}
-          </nav>
-        </aside>
-      )}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div
-          className="flex shrink-0 gap-2 border-b px-5 py-2"
-          role="group"
-          aria-label={t('providers.workspaceView')}
-        >
+    <div className="flex h-full min-h-0 flex-col">
+      <div
+        className="flex shrink-0 items-center gap-1 border-b bg-card/80 px-4 py-1.5"
+        role="group"
+        aria-label={t('providers.workspaceView')}
+      >
+        {(
+          [
+            ['statusline', Terminal, 'providers.statusline'],
+            ['providers', Server, 'providers.title'],
+            ['control', Boxes, 'control.title'],
+          ] as const
+        ).map(([targetView, Icon, labelKey]) => (
           <Button
-            variant={view === 'statusline' ? 'secondary' : 'ghost'}
+            key={targetView}
+            variant={view === targetView ? 'secondary' : 'ghost'}
             size="sm"
-            aria-pressed={view === 'statusline'}
-            onClick={() => setView('statusline')}
+            aria-pressed={view === targetView}
+            className={cn(
+              view === targetView &&
+                'bg-accent text-accent-foreground hover:bg-accent/90'
+            )}
+            onClick={() => setView(targetView)}
           >
-            {t('providers.statusline')}
+            <Icon className="size-3.5" data-icon="inline-start" />
+            {t(labelKey)}
           </Button>
-          <Button
-            variant={view === 'providers' ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-pressed={view === 'providers'}
-            onClick={() => setView('providers')}
-          >
-            {t('providers.title')}
-          </Button>
-          <Button
-            variant={view === 'control' ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-pressed={view === 'control'}
-            onClick={() => setView('control')}
-          >
-            {t('control.title')}
-          </Button>
-        </div>
-        {view === 'control' ? (
-          <ControlCenter />
-        ) : view === 'providers' ? (
-          <ProviderStudio key={cli} cli={cli} />
-        ) : (
-          <Workbench
-            key={cli}
-            cli={cli}
-            unsaved={drafts[cli]}
-            onChange={draft =>
-              setDrafts(current => ({ ...current, [cli]: draft }))
-            }
-          />
+        ))}
+      </div>
+      <div className="flex min-h-0 flex-1">
+        {navigationVisible && view !== 'control' && (
+          <aside className="flex w-44 shrink-0 flex-col gap-3 border-e bg-sidebar p-3 pt-4">
+            <h2 className="px-2 text-xs font-semibold text-muted-foreground">
+              {t('studio.workspaces')}
+            </h2>
+            <nav
+              className="flex flex-col gap-1"
+              aria-label={t('studio.workspaces')}
+            >
+              {CLIS.map(target => (
+                <Button
+                  key={target}
+                  variant={cli === target ? 'secondary' : 'ghost'}
+                  aria-current={cli === target ? 'page' : undefined}
+                  onClick={() => setCli(target)}
+                  className={cn(
+                    'justify-start',
+                    cli === target &&
+                      'bg-sidebar-accent text-sidebar-accent-foreground'
+                  )}
+                >
+                  {target === 'codex' ? (
+                    <span
+                      aria-hidden="true"
+                      data-icon="inline-start"
+                      className="pointer-events-none size-4 shrink-0 bg-current [forced-color-adjust:none]"
+                      style={{
+                        mask: `url(${cliIcons[target]}) center / contain no-repeat`,
+                      }}
+                    />
+                  ) : (
+                    <img
+                      src={cliIcons[target]}
+                      alt=""
+                      width={16}
+                      height={16}
+                      data-icon="inline-start"
+                      className="pointer-events-none size-4 shrink-0"
+                    />
+                  )}
+                  <span className="truncate">{cliNames[target]}</span>
+                  {dirtyClis[target] && (
+                    <span
+                      aria-hidden="true"
+                      className="ms-auto size-2 shrink-0 rounded-full bg-primary"
+                    />
+                  )}
+                </Button>
+              ))}
+            </nav>
+          </aside>
         )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {view === 'control' ? (
+            <ControlCenter />
+          ) : view === 'providers' ? (
+            <ProviderStudio key={cli} cli={cli} />
+          ) : (
+            <Workbench
+              key={cli}
+              cli={cli}
+              unsaved={drafts[cli]}
+              onChange={draft =>
+                setDrafts(current => ({ ...current, [cli]: draft }))
+              }
+              onDirtyChange={handleDirtyChange}
+            />
+          )}
+        </div>
       </div>
     </div>
   )

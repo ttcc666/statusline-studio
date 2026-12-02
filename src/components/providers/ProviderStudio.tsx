@@ -14,12 +14,27 @@ import {
   Search,
   KeyRound,
   Check,
+  CheckCircle2,
+  X,
 } from 'lucide-react'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   InputGroup,
   InputGroupAddon,
+  InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group'
 import {
@@ -41,13 +56,17 @@ import { cliNames } from '@/lib/statusline/model'
 import { ProviderEditor } from './ProviderEditor'
 import { ProviderConfirmation } from './ProviderConfirmation'
 
+type ProviderSelection = { id: string; mode: 'view' | 'edit' } | 'new' | null
+
 export function ProviderStudio({ cli }: { cli: Cli }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const status = useQuery(providersQuery(cli))
-  const [selection, setSelection] = useState<
-    { id: string; mode: 'view' | 'edit' } | 'new' | null
-  >(null)
+  const [selection, setSelection] = useState<ProviderSelection>(null)
+  const [editorDirty, setEditorDirty] = useState(false)
+  const [pendingSelection, setPendingSelection] = useState<
+    ProviderSelection | undefined
+  >(undefined)
   const [plan, setPlan] = useState<ProviderPlan | null>(null)
   const [removing, setRemoving] = useState<ProviderSummary | null>(null)
   const [busy, setBusy] = useState(false)
@@ -56,6 +75,7 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
   const [search, setSearch] = useState('')
   const windows = navigator.userAgent.includes('Windows')
   const data = status.data
+  const activeProvider = data?.providers.find(p => p.id === data.activeId)
   const selectedProvider =
     selection === 'new'
       ? undefined
@@ -77,6 +97,17 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
     selection !== 'new' &&
     selection.mode === 'edit' &&
     selection.id === selected
+  const inEditor = selection === 'new' || Boolean(editing) || !selectedProvider
+
+  function requestSelection(next: ProviderSelection) {
+    if (inEditor && editorDirty) {
+      setPendingSelection(next)
+      return
+    }
+    setSelection(next)
+    setError('')
+  }
+
   async function refresh() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['providers', cli] }),
@@ -130,9 +161,26 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
       <header className="shrink-0 border-b bg-card px-5 py-4">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-lg font-semibold">
-              {cliNames[cli]} · {t('providers.title')}
-            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-semibold">
+                {cliNames[cli]} · {t('providers.title')}
+              </h1>
+              {data && (
+                <Badge
+                  variant={
+                    data.drifted
+                      ? 'warning'
+                      : activeProvider
+                        ? 'success'
+                        : 'secondary'
+                  }
+                >
+                  {activeProvider
+                    ? activeProvider.config.name
+                    : t('providers.officialActive')}
+                </Badge>
+              )}
+            </div>
             <p
               className="mt-1 break-all font-mono text-xs text-muted-foreground select-text"
               dir="ltr"
@@ -165,7 +213,7 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                 void act(async () => setPlan(await reviewProviderRestore(cli)))
               }
             >
-              <RotateCcw />
+              <RotateCcw data-icon="inline-start" />
               {t('providers.restore')}
             </Button>
             <Button
@@ -181,50 +229,70 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
       </header>
       <div className="provider-body mx-auto flex w-full max-w-7xl min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
         {!windows && (
-          <p role="alert" className="text-sm text-destructive">
-            {t('studio.windowsOnly')}
-          </p>
+          <Alert variant="destructive">
+            <TriangleAlert />
+            <AlertDescription>{t('studio.windowsOnly')}</AlertDescription>
+          </Alert>
         )}
-        {status.isPending && <p role="status">{t('providers.loading')}</p>}
-        {(status.error || (error && !removing)) && (
-          <div
-            role="alert"
-            className="shrink-0 rounded-md border border-destructive p-3 text-sm text-destructive"
-          >
-            {String(status.error ?? error)}
-            {status.error && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void status.refetch()}
-              >
-                {t('studio.retry')}
-              </Button>
-            )}
+        {status.isPending && (
+          <div role="status" className="flex flex-col gap-4">
+            <span className="text-sm text-muted-foreground">
+              {t('providers.loading')}
+            </span>
+            <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
+              <Skeleton className="h-64 w-full" />
+              <Skeleton className="h-64 w-full" />
+            </div>
           </div>
         )}
+        {(status.error || (error && !removing)) && (
+          <Alert variant="destructive" className="shrink-0">
+            <TriangleAlert />
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+              <span>{String(status.error ?? error)}</span>
+              {status.error && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void status.refetch()}
+                >
+                  {t('studio.retry')}
+                </Button>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
         {message && (
-          <p role="status" className="shrink-0 text-sm">
-            {message}
-          </p>
+          <Alert className="shrink-0 border-success/30 bg-success-subtle text-success-foreground">
+            <CheckCircle2 className="text-success" />
+            <AlertDescription className="flex items-center justify-between gap-2 text-success-foreground">
+              <span role="status">{message}</span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-6 shrink-0 text-success-foreground hover:bg-success/15"
+                aria-label={t('common.close')}
+                onClick={() => setMessage('')}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </AlertDescription>
+          </Alert>
         )}
         {data?.drifted && (
           <div
             role="status"
-            className="shrink-0 border-s-2 border-amber-500 ps-3"
+            className="shrink-0 rounded-md border border-warning/30 bg-warning-subtle px-3 py-1.5"
           >
             <details className="group/drift">
               <Button
                 asChild
                 variant="ghost"
                 size="sm"
-                className="h-auto max-w-full justify-start whitespace-normal px-0 text-start"
+                className="h-auto max-w-full justify-start whitespace-normal px-0 text-start text-warning-foreground hover:bg-transparent"
               >
                 <summary className="list-none [&::-webkit-details-marker]:hidden">
-                  <TriangleAlert
-                    aria-hidden="true"
-                    className="text-amber-600"
-                  />
+                  <TriangleAlert aria-hidden="true" className="text-warning" />
                   {t('providers.driftTitle')}
                   <ChevronDown
                     aria-hidden="true"
@@ -232,7 +300,7 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                   />
                 </summary>
               </Button>
-              <div className="flex max-w-3xl flex-col gap-2 py-2 text-sm text-muted-foreground">
+              <div className="flex max-w-3xl flex-col gap-2 py-2 text-sm text-warning-foreground/90">
                 <p>{t('providers.driftReason')}</p>
                 <p>{t('providers.driftResolution')}</p>
               </div>
@@ -248,7 +316,7 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold">
                   {t('providers.list')}{' '}
-                  <span className="ms-1 text-muted-foreground">
+                  <span className="ms-1 tabular-nums text-muted-foreground">
                     {data.providers.length}
                   </span>
                 </h2>
@@ -256,12 +324,9 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                   variant="outline"
                   size="sm"
                   disabled={busy}
-                  onClick={() => {
-                    setSelection('new')
-                    setError('')
-                  }}
+                  onClick={() => requestSelection('new')}
                 >
-                  <Plus />
+                  <Plus data-icon="inline-start" />
                   {t('providers.add')}
                 </Button>
               </div>
@@ -275,6 +340,16 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                   value={search}
                   onChange={event => setSearch(event.target.value)}
                 />
+                {search && (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      aria-label={t('common.clearSearch')}
+                      onClick={() => setSearch('')}
+                    >
+                      <X />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                )}
               </InputGroup>
               <ul className="provider-list min-h-0 overflow-y-auto rounded-md border bg-card">
                 {visibleProviders.map(provider => {
@@ -290,10 +365,9 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                             'border-s-primary bg-accent text-accent-foreground'
                         )}
                         aria-pressed={selected === provider.id}
-                        onClick={() => {
-                          setSelection({ id: provider.id, mode: 'view' })
-                          setError('')
-                        }}
+                        onClick={() =>
+                          requestSelection({ id: provider.id, mode: 'view' })
+                        }
                       >
                         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                           <span className="flex flex-wrap items-center gap-2">
@@ -301,7 +375,9 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                               {provider.config.name}
                             </span>
                             {active && (
-                              <Badge variant="secondary">
+                              <Badge
+                                variant={data.drifted ? 'warning' : 'success'}
+                              >
                                 <Check aria-hidden="true" />
                                 {t(
                                   data.drifted
@@ -325,9 +401,9 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                                 t('providers.defaultModel')}
                           </span>
                           {active && data.pendingChanges && (
-                            <span className="text-xs font-normal">
+                            <Badge variant="info" className="text-[11px]">
                               {t('providers.pending')}
-                            </span>
+                            </Badge>
                           )}
                         </span>
                       </Button>
@@ -335,11 +411,22 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                   )
                 })}
                 {!visibleProviders.length && (
-                  <li className="p-4 text-sm text-muted-foreground">
-                    {t(
-                      data.providers.length
-                        ? 'providers.noMatches'
-                        : 'providers.empty'
+                  <li className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
+                    <span>
+                      {t(
+                        data.providers.length
+                          ? 'providers.noMatches'
+                          : 'providers.empty'
+                      )}
+                    </span>
+                    {search && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSearch('')}
+                      >
+                        {t('control.clearFilters')}
+                      </Button>
                     )}
                   </li>
                 )}
@@ -361,15 +448,22 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                           {selectedProvider.config.name}
                         </h2>
                         {selectedActive && (
-                          <span className="text-xs text-muted-foreground">
-                            {t(
-                              data.drifted
-                                ? 'providers.lastApplied'
-                                : 'providers.active'
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant={data.drifted ? 'warning' : 'success'}
+                            >
+                              {t(
+                                data.drifted
+                                  ? 'providers.lastApplied'
+                                  : 'providers.active'
+                              )}
+                            </Badge>
+                            {data.pendingChanges && (
+                              <Badge variant="info">
+                                {t('providers.pending')}
+                              </Badge>
                             )}
-                            {data.pendingChanges &&
-                              ' · ' + t('providers.pending')}
-                          </span>
+                          </div>
                         )}
                       </div>
                       <Button
@@ -382,7 +476,7 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                           })
                         }
                       >
-                        <Pencil />
+                        <Pencil data-icon="inline-start" />
                         {t('providers.edit')}
                       </Button>
                     </div>
@@ -436,26 +530,48 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                           aria-hidden="true"
                           className="size-4 shrink-0 text-muted-foreground"
                         />
-                        {t(
-                          selectedProvider.hasKey
-                            ? 'providers.credentialStored'
-                            : 'providers.missingKey'
+                        {selectedProvider.hasKey ? (
+                          <span>{t('providers.credentialStored')}</span>
+                        ) : (
+                          <Badge variant="warning">
+                            {t('providers.missingKey')}
+                          </Badge>
                         )}
                       </dd>
                     </dl>
                     <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-                      <Button
-                        size="sm"
-                        disabled={busy || !selectedProvider.hasKey}
-                        onClick={() => review(selectedProvider.id)}
-                      >
-                        <ArrowRightLeft />
-                        {t(
-                          selectedActive
-                            ? 'providers.reapply'
-                            : 'providers.switch'
-                        )}
-                      </Button>
+                      {!selectedProvider.hasKey ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="inline-flex">
+                              <Button size="sm" disabled>
+                                <ArrowRightLeft data-icon="inline-start" />
+                                {t(
+                                  selectedActive
+                                    ? 'providers.reapply'
+                                    : 'providers.switch'
+                                )}
+                              </Button>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {t('providers.missingKeyHint')}
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => review(selectedProvider.id)}
+                        >
+                          <ArrowRightLeft data-icon="inline-start" />
+                          {t(
+                            selectedActive
+                              ? 'providers.reapply'
+                              : 'providers.switch'
+                          )}
+                        </Button>
+                      )}
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
@@ -490,25 +606,30 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                       </Tooltip>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={t('providers.deleteNamed', {
-                              name: selectedProvider.config.name,
-                            })}
-                            disabled={busy || selectedActive}
-                            onClick={() => {
-                              setRemoving(selectedProvider)
-                              setError('')
-                            }}
-                          >
-                            <Trash2 />
-                          </Button>
+                          <span className="inline-flex">
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              className="hover:bg-destructive/10 hover:text-destructive"
+                              aria-label={t('providers.deleteNamed', {
+                                name: selectedProvider.config.name,
+                              })}
+                              disabled={busy || selectedActive}
+                              onClick={() => {
+                                setRemoving(selectedProvider)
+                                setError('')
+                              }}
+                            >
+                              <Trash2 />
+                            </Button>
+                          </span>
                         </TooltipTrigger>
                         <TooltipContent>
-                          {t('providers.deleteNamed', {
-                            name: selectedProvider.config.name,
-                          })}
+                          {selectedActive
+                            ? t('providers.deleteActiveBlocked')
+                            : t('providers.deleteNamed', {
+                                name: selectedProvider.config.name,
+                              })}
                         </TooltipContent>
                       </Tooltip>
                     </div>
@@ -519,7 +640,22 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
                       key={`${cli}-${selected ?? 'new'}`}
                       cli={cli}
                       provider={selectedProvider}
+                      onDirtyChange={setEditorDirty}
+                      onCancel={
+                        data.providers.length > 0
+                          ? () => {
+                              setSelection(
+                                selectedProvider
+                                  ? { id: selectedProvider.id, mode: 'view' }
+                                  : null
+                              )
+                              setEditorDirty(false)
+                              setError('')
+                            }
+                          : undefined
+                      }
                       onSaved={async provider => {
+                        setEditorDirty(false)
                         await refresh()
                         setSelection({ id: provider.id, mode: 'view' })
                         setMessage(t('providers.saved'))
@@ -556,6 +692,37 @@ export function ProviderStudio({ cli }: { cli: Cli }) {
           </div>
         )}
       </div>
+      <AlertDialog
+        open={pendingSelection !== undefined}
+        onOpenChange={open => {
+          if (!open) setPendingSelection(undefined)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('providers.discardChangesTitle')}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('providers.discardChangesDescription')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('studio.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const next = pendingSelection
+                setPendingSelection(undefined)
+                setEditorDirty(false)
+                setSelection(next ?? null)
+                setError('')
+              }}
+            >
+              {t('providers.discardChangesAction')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ProviderConfirmation
         plan={plan}
         removing={removing}

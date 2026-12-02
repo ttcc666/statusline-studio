@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/button'
 import { FieldGroup } from '@/components/ui/field'
 import type { Cli } from '@/lib/tauri-bindings'
 import type { Draft } from '@/lib/statusline/model'
@@ -35,60 +36,74 @@ export function StyleFields({
       />
     )
   return (
-    <FieldGroup className="gap-4">
-      <PresentationFields cli={cli} draft={draft} onChange={onChange} />
-      <div className="grid grid-cols-2 gap-3">
-        <TextField
-          label={t('studio.separator')}
-          value={draft.sepChar}
-          maxLength={12}
-          onChange={value => set('sepChar', value)}
-        />
-        <NumberField
-          label={t('studio.spacing')}
-          value={cli === 'codex' ? draft.gap : draft.sepPad}
-          max={cli === 'codex' ? Number.MAX_SAFE_INTEGER : 3}
-          onChange={value => set(cli === 'codex' ? 'gap' : 'sepPad', value)}
-        />
-      </div>
-      <div className="flex items-center justify-between">
-        <span className="text-sm">{t('studio.separatorColor')}</span>
-        <ColorField
-          codex={cli === 'codex'}
-          label={t('studio.separatorColor')}
-          value={draft.sepColor}
-          onChange={value => set('sepColor', value)}
-        />
-      </div>
-      <ToggleField
-        label={t('studio.background')}
-        value={draft.useBg}
-        onChange={value => set('useBg', value)}
-      />
-      {draft.useBg && (
-        <ColorField
-          codex={cli === 'codex'}
+    <FieldGroup className="gap-4 pb-2">
+      <section className="flex flex-col gap-4 rounded-lg border bg-card p-4">
+        <h3 className="text-sm font-semibold">
+          {t('studio.sections.appearance')}
+        </h3>
+        <div className="grid grid-cols-2 gap-3">
+          <TextField
+            label={t('studio.separator')}
+            value={draft.sepChar}
+            maxLength={12}
+            onChange={value => set('sepChar', value)}
+          />
+          <NumberField
+            label={t('studio.spacing')}
+            value={cli === 'codex' ? draft.gap : draft.sepPad}
+            max={cli === 'codex' ? Number.MAX_SAFE_INTEGER : 3}
+            onChange={value => set(cli === 'codex' ? 'gap' : 'sepPad', value)}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm">{t('studio.separatorColor')}</span>
+          <ColorField
+            codex={cli === 'codex'}
+            label={t('studio.separatorColor')}
+            value={draft.sepColor}
+            onChange={value => set('sepColor', value)}
+          />
+        </div>
+        <ToggleField
           label={t('studio.background')}
-          value={draft.bgColor}
-          onChange={value => set('bgColor', value)}
+          value={draft.useBg}
+          onChange={value => set('useBg', value)}
         />
-      )}
-      {cli === 'codex' ? (
-        <ToggleField
-          label={t('studio.asyncGit')}
-          value={draft.asyncGit}
-          onChange={value => set('asyncGit', value)}
-        />
-      ) : (
-        <ToggleField
-          label={t('studio.truncate')}
-          value={draft.autoTruncate}
-          onChange={value => set('autoTruncate', value)}
-        />
-      )}
-      <LayoutFields cli={cli} draft={draft} onChange={onChange} />
+        {draft.useBg && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm">{t('studio.backgroundColor')}</span>
+            <ColorField
+              codex={cli === 'codex'}
+              label={t('studio.background')}
+              value={draft.bgColor}
+              onChange={value => set('bgColor', value)}
+            />
+          </div>
+        )}
+        {cli === 'codex' ? (
+          <ToggleField
+            label={t('studio.asyncGit')}
+            value={draft.asyncGit}
+            onChange={value => set('asyncGit', value)}
+          />
+        ) : (
+          <ToggleField
+            label={t('studio.truncate')}
+            value={draft.autoTruncate}
+            onChange={value => set('autoTruncate', value)}
+          />
+        )}
+      </section>
+      <PresentationFields cli={cli} draft={draft} onChange={onChange} />
+      <section className="flex flex-col gap-4 rounded-lg border bg-card p-4">
+        <h3 className="text-sm font-semibold">{t('studio.sections.layout')}</h3>
+        <LayoutFields cli={cli} draft={draft} onChange={onChange} />
+      </section>
       {cli === 'agy' && (
-        <>
+        <section className="flex flex-col gap-4 rounded-lg border bg-card p-4">
+          <h3 className="text-sm font-semibold">
+            {t('studio.sections.cliSpecific')}
+          </h3>
           <ToggleField
             label={t('studio.syncSpacing')}
             value={draft.syncSubSepPad}
@@ -119,10 +134,13 @@ export function StyleFields({
               onChange={value => set('outPrice', value)}
             />
           </div>
-        </>
+        </section>
       )}
       {cli === 'claude' && (
-        <>
+        <section className="flex flex-col gap-4 rounded-lg border bg-card p-4">
+          <h3 className="text-sm font-semibold">
+            {t('studio.sections.cliSpecific')}
+          </h3>
           <div className="grid grid-cols-2 gap-3">
             <NumberField
               label={t('studio.padding')}
@@ -142,11 +160,42 @@ export function StyleFields({
             value={draft.hideVimIndicator}
             onChange={value => set('hideVimIndicator', value)}
           />
-        </>
+        </section>
       )}
     </FieldGroup>
   )
 }
+
+function PercentField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <NumberField label={label} value={value} max={100} onChange={onChange} />
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={value}
+        aria-label={`${label} slider`}
+        className="h-1.5 w-full cursor-pointer accent-primary"
+        onChange={event => onChange(Number(event.target.value))}
+      />
+    </div>
+  )
+}
+
+const simPresets = [
+  { key: 'healthy', context: 32, cache: 84, fiveHour: 78, weekly: 86 },
+  { key: 'warning', context: 76, cache: 42, fiveHour: 28, weekly: 35 },
+  { key: 'critical', context: 94, cache: 12, fiveHour: 8, weekly: 12 },
+] as const
 
 export function SimulationFields({
   cli,
@@ -161,8 +210,35 @@ export function SimulationFields({
   const sim = draft.sim
   const set = <K extends keyof Draft['sim']>(key: K, value: Draft['sim'][K]) =>
     onChange({ ...draft, sim: { ...sim, [key]: value } })
+  const applyPreset = (preset: (typeof simPresets)[number]) =>
+    onChange({
+      ...draft,
+      sim: {
+        ...sim,
+        context: preset.context,
+        cache: preset.cache,
+        fiveHour: preset.fiveHour,
+        weekly: preset.weekly,
+      },
+    })
   return (
-    <FieldGroup className="gap-3">
+    <FieldGroup className="gap-4 pb-2">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-card p-3">
+        <span className="me-1 text-xs text-muted-foreground">
+          {t('studio.simPresetsLabel')}
+        </span>
+        {simPresets.map(preset => (
+          <Button
+            key={preset.key}
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => applyPreset(preset)}
+          >
+            {t(`studio.simPresets.${preset.key}`)}
+          </Button>
+        ))}
+      </div>
       {!(cli === 'codex' && draft.mode === 'native') && (
         <SelectField
           label={t('studio.scenario')}
@@ -185,7 +261,7 @@ export function SimulationFields({
         value={sim.modelId}
         onChange={value => set('modelId', value)}
       />
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-3">
         <TextField
           label={t('studio.folder')}
           value={sim.folder}
@@ -196,10 +272,9 @@ export function SimulationFields({
           value={sim.branch}
           onChange={value => set('branch', value)}
         />
-        <NumberField
+        <PercentField
           label={t('studio.context')}
           value={sim.context}
-          max={100}
           onChange={value => set('context', value)}
         />
         {cli !== 'codex' && (
@@ -250,22 +325,19 @@ export function SimulationFields({
             onChange={value => set('speed', value)}
           />
         )}
-        <NumberField
+        <PercentField
           label={t('studio.cache')}
           value={sim.cache}
-          max={100}
           onChange={value => set('cache', value)}
         />
-        <NumberField
+        <PercentField
           label={t('studio.fiveHour')}
           value={sim.fiveHour}
-          max={100}
           onChange={value => set('fiveHour', value)}
         />
-        <NumberField
+        <PercentField
           label={t('studio.weekly')}
           value={sim.weekly}
-          max={100}
           onChange={value => set('weekly', value)}
         />
         {cli === 'claude' && (

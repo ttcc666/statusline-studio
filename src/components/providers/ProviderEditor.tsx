@@ -23,24 +23,27 @@ export function ProviderEditor({
   cli,
   provider,
   onSaved,
+  onCancel,
+  onDirtyChange,
 }: {
   cli: Cli
   provider?: ProviderSummary
   onSaved: (provider: ProviderSummary) => Promise<void>
+  onCancel?: () => void
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const { t } = useTranslation()
   const id = useId()
-  const [config, setConfig] = useState<ProviderConfig>(
-    provider?.config ?? {
-      name: '',
-      baseUrl: '',
-      model: '',
-      auth: 'bearer',
-      opusModel: '',
-      sonnetModel: '',
-      haikuModel: '',
-    }
-  )
+  const initialConfig: ProviderConfig = provider?.config ?? {
+    name: '',
+    baseUrl: '',
+    model: '',
+    auth: 'bearer',
+    opusModel: '',
+    sonnetModel: '',
+    haikuModel: '',
+  }
+  const [config, setConfig] = useState<ProviderConfig>(initialConfig)
   const [key, setKey] = useState('')
   const [clearKey, setClearKey] = useState(false)
   const [revision, setRevision] = useState(provider?.revision ?? null)
@@ -54,6 +57,21 @@ export function ProviderEditor({
     null
   )
   const modelRequest = useRef(0)
+  const dirty =
+    key.length > 0 ||
+    clearKey ||
+    config.name !== initialConfig.name ||
+    config.baseUrl !== initialConfig.baseUrl ||
+    config.model !== initialConfig.model ||
+    config.auth !== initialConfig.auth ||
+    config.opusModel !== initialConfig.opusModel ||
+    config.sonnetModel !== initialConfig.sonnetModel ||
+    config.haikuModel !== initialConfig.haikuModel
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [dirty, onDirtyChange])
   const helpValues = { providerId: provider?.id ?? 'studio_<id>' }
   const keyHelp = cli === 'claude' ? `claude.${config.auth}` : cli
   let keyChange: SaveProvider['key'] = { type: 'keep' }
@@ -432,11 +450,25 @@ export function ProviderEditor({
           {error}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         <Button type="submit" disabled={busy}>
-          <Save />
+          {busy ? (
+            <LoaderCircle className="animate-spin" data-icon="inline-start" />
+          ) : (
+            <Save data-icon="inline-start" />
+          )}
           {t(busy ? 'providers.saving' : 'providers.save')}
         </Button>
+        {onCancel && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            {t('studio.cancel')}
+          </Button>
+        )}
         <span role="status" className="text-sm text-muted-foreground">
           {saved ? t('providers.saved') : ''}
         </span>

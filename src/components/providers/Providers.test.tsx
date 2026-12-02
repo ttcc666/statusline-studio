@@ -601,4 +601,38 @@ describe('Provider workspace', () => {
       screen.queryByLabelText('Model ID reference (optional)')
     ).not.toBeInTheDocument()
   })
+
+  it('cancels provider editing and guards unsaved edits before switching providers', async () => {
+    const user = userEvent.setup()
+    render(<ProviderStudio cli="codex" />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit provider' })
+    )
+    const nameInput = screen.getByLabelText('Name *')
+    expect(nameInput).toHaveValue('Gateway A')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(
+      screen.getByRole('heading', { name: 'Gateway A' })
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Edit provider' }))
+    await user.type(screen.getByLabelText('Name *'), ' modified')
+    await user.click(screen.getByRole('button', { name: /^Gateway B/ }))
+    const discardDialog = await screen.findByRole('alertdialog')
+    expect(discardDialog).toHaveTextContent('Discard unsaved changes?')
+    await user.click(
+      within(discardDialog).getByRole('button', { name: 'Cancel' })
+    )
+    expect(screen.getByLabelText('Name *')).toHaveValue('Gateway A modified')
+
+    await user.click(screen.getByRole('button', { name: /^Gateway B/ }))
+    const confirmDiscard = await screen.findByRole('alertdialog')
+    await user.click(
+      within(confirmDiscard).getByRole('button', { name: 'Discard changes' })
+    )
+    expect(
+      screen.getByRole('heading', { name: 'Gateway B' })
+    ).toBeInTheDocument()
+    expect(commands.saveProvider).not.toHaveBeenCalled()
+  })
 })

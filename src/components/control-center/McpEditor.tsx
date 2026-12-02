@@ -1,6 +1,7 @@
 import { useContext, useId, useRef, useState, type FormEvent } from 'react'
 import { ControlScopeContext } from './scope-context'
 import { useTranslation } from 'react-i18next'
+import { LoaderCircle, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -62,11 +63,66 @@ export function McpEditor({
     }
   )
   const [args, setArgs] = useState(JSON.stringify(config.args))
+  const [argDraft, setArgDraft] = useState('')
   const [env, setEnv] = useState('')
   const [headers, setHeaders] = useState('')
+  const [pairKey, setPairKey] = useState('')
+  const [pairValue, setPairValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [invalid, setInvalid] = useState<string | null>(null)
+
+  function appendArg() {
+    const trimmed = argDraft.trim()
+    if (!trimmed) return
+    let current: string[] = []
+    try {
+      const parsed: unknown = JSON.parse(args || '[]')
+      if (
+        Array.isArray(parsed) &&
+        parsed.every(item => typeof item === 'string')
+      ) {
+        current = parsed
+      }
+    } catch {
+      return
+    }
+    setArgs(JSON.stringify([...current, trimmed]))
+    setArgDraft('')
+    setInvalid(null)
+    setError('')
+  }
+
+  function appendSecretPair() {
+    const key = pairKey.trim()
+    if (!key) return
+    const raw = config.transport === 'http' ? headers : env
+    let current: Record<string, string> = {}
+    if (raw.trim()) {
+      try {
+        const parsed: unknown = JSON.parse(raw)
+        if (
+          parsed &&
+          !Array.isArray(parsed) &&
+          typeof parsed === 'object' &&
+          Object.values(parsed).every(item => typeof item === 'string')
+        ) {
+          current = parsed as Record<string, string>
+        } else {
+          return
+        }
+      } catch {
+        return
+      }
+    }
+    const next = JSON.stringify({ ...current, [key]: pairValue }, null, 2)
+    if (config.transport === 'http') setHeaders(next)
+    else setEnv(next)
+    setPairKey('')
+    setPairValue('')
+    setInvalid(null)
+    setError('')
+  }
 
   function parseObject(
     text: string,
@@ -318,6 +374,7 @@ export function McpEditor({
                       <Textarea
                         id={`${id}-args`}
                         name="args"
+                        className="min-h-20 font-mono text-xs"
                         value={args}
                         onChange={event => setArgs(event.target.value)}
                         required
@@ -327,6 +384,33 @@ export function McpEditor({
                           invalid === 'args' ? `${id}-error` : undefined
                         }
                       />
+                      <div className="flex items-center gap-2 pt-1">
+                        <Input
+                          value={argDraft}
+                          disabled={busy}
+                          placeholder={t('control.addArgPlaceholder')}
+                          aria-label={t('control.addArg')}
+                          className="h-8 font-mono text-xs"
+                          spellCheck={false}
+                          onChange={event => setArgDraft(event.target.value)}
+                          onKeyDown={event => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              appendArg()
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy || !argDraft.trim()}
+                          onClick={appendArg}
+                        >
+                          <Plus data-icon="inline-start" />
+                          {t('control.addArg')}
+                        </Button>
+                      </div>
                     </Field>
                   </>
                 )}
@@ -343,6 +427,7 @@ export function McpEditor({
                   <Textarea
                     id={`${id}-secrets`}
                     name="credentials"
+                    className="min-h-20 font-mono text-xs"
                     value={config.transport === 'http' ? headers : env}
                     onChange={event =>
                       config.transport === 'http'
@@ -354,6 +439,44 @@ export function McpEditor({
                     aria-describedby={`${id}-secret-help${invalid === 'headers' || invalid === 'env' ? ` ${id}-error` : ''}`}
                     placeholder='{"KEY": "value"}'
                   />
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Input
+                      value={pairKey}
+                      disabled={busy}
+                      placeholder={t('control.pairKey')}
+                      aria-label={t('control.pairKey')}
+                      className="h-8 min-w-28 flex-1 font-mono text-xs"
+                      spellCheck={false}
+                      autoCapitalize="none"
+                      onChange={event => setPairKey(event.target.value)}
+                    />
+                    <Input
+                      value={pairValue}
+                      disabled={busy}
+                      placeholder={t('control.pairValue')}
+                      aria-label={t('control.pairValue')}
+                      className="h-8 min-w-28 flex-1 font-mono text-xs"
+                      spellCheck={false}
+                      autoCapitalize="none"
+                      onChange={event => setPairValue(event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          appendSecretPair()
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy || !pairKey.trim()}
+                      onClick={appendSecretPair}
+                    >
+                      <Plus data-icon="inline-start" />
+                      {t('control.addPair')}
+                    </Button>
+                  </div>
                   <FieldDescription
                     id={`${id}-secret-help`}
                     className="text-xs"
@@ -399,6 +522,12 @@ export function McpEditor({
                 {t('studio.cancel')}
               </Button>
               <Button type="submit" disabled={busy}>
+                {busy && (
+                  <LoaderCircle
+                    className="animate-spin"
+                    data-icon="inline-start"
+                  />
+                )}
                 {t(busy ? 'control.saving' : 'control.save')}
               </Button>
             </div>

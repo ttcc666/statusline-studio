@@ -16,10 +16,10 @@ import { FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 
 const statusAppearance = {
   pending: { icon: Download, variant: 'default' },
-  update_pending: { icon: RefreshCw, variant: 'default' },
-  remove_pending: { icon: MinusCircle, variant: 'secondary' },
+  update_pending: { icon: RefreshCw, variant: 'info' },
+  remove_pending: { icon: MinusCircle, variant: 'warning' },
   conflict: { icon: TriangleAlert, variant: 'destructive' },
-  deployed: { icon: CheckCircle2, variant: 'outline' },
+  deployed: { icon: CheckCircle2, variant: 'success' },
   inactive: { icon: CircleDashed, variant: 'secondary' },
 } as const
 
@@ -105,11 +105,6 @@ export function TargetPicker({
           )
         })}
       </div>
-      {statuses?.some(item => item.state === 'deployed') && (
-        <p className="text-xs text-muted-foreground">
-          {t('control.activationUnverified')}
-        </p>
-      )}
     </FieldSet>
   )
 }

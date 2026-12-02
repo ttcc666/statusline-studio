@@ -1,11 +1,24 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Puzzle, RefreshCw, ChevronDown } from 'lucide-react'
+import {
+  CheckCircle2,
+  ChevronDown,
+  Puzzle,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import {
   Field,
   FieldDescription,
@@ -42,6 +55,7 @@ import type {
 } from '@/lib/tauri-bindings'
 import { pluginActions } from '@/lib/commands/plugin-commands'
 import { pluginInventoryQuery } from '@/services/plugins'
+import { CopyControlValue } from '../CopyControlValue'
 import { PluginConfirmation } from './PluginConfirmation'
 
 export function PluginPanel({
@@ -160,6 +174,15 @@ export function PluginPanel({
     )
   }
 
+  const installedCount = (data?.plugins ?? []).filter(p => p.installed).length
+  const availableCount = (data?.plugins ?? []).filter(p => !p.installed).length
+  const marketsCount = data?.marketplaces.length ?? 0
+  const tabCounts = {
+    installed: installedCount,
+    available: availableCount,
+    marketplaces: marketsCount,
+  } as const
+
   const empty = (
     <Empty className="min-h-40 border border-dashed">
       <EmptyHeader>
@@ -171,7 +194,78 @@ export function PluginPanel({
         </EmptyTitle>
         <EmptyDescription>{t('plugins.emptyHelp')}</EmptyDescription>
       </EmptyHeader>
+      {needle && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            setSearch('')
+            setPage(0)
+          }}
+        >
+          {t('control.clearFilters')}
+        </Button>
+      )}
     </Empty>
+  )
+
+  const manualActionForm = (view === 'available' ||
+    (view === 'marketplaces' && cli !== 'agy')) && (
+    <form
+      noValidate
+      onSubmit={submit}
+      aria-label={t(
+        view === 'marketplaces'
+          ? 'plugins.action.add_marketplace'
+          : 'plugins.action.install'
+      )}
+      className="rounded-lg border bg-card p-4"
+    >
+      <FieldGroup className="gap-3">
+        <Field data-invalid={!!formError}>
+          <FieldLabel htmlFor={`${id}-target`}>
+            {t(
+              view === 'marketplaces'
+                ? 'plugins.marketplaceSource'
+                : cli === 'agy'
+                  ? 'plugins.installSource'
+                  : 'plugins.pluginId'
+            )}
+          </FieldLabel>
+          <FieldDescription id={`${id}-hint`}>
+            {t(
+              view === 'marketplaces'
+                ? 'plugins.marketplaceHelp'
+                : 'plugins.installHelp'
+            )}
+          </FieldDescription>
+          <div className="flex flex-wrap items-start gap-2">
+            <Input
+              id={`${id}-target`}
+              name="pluginTarget"
+              required
+              maxLength={2048}
+              value={target}
+              disabled={locked}
+              spellCheck={false}
+              autoCapitalize="none"
+              className="min-w-48 flex-1 font-mono text-xs"
+              aria-invalid={!!formError}
+              aria-describedby={`${id}-hint ${id}-error`}
+              onChange={event => {
+                setTarget(event.target.value)
+                setFormError('')
+              }}
+            />
+            <Button type="submit" disabled={!canAct}>
+              {t('plugins.review')}
+            </Button>
+          </div>
+          <div ref={errorRef} id={`${id}-error`} tabIndex={-1}>
+            {formError && <FieldError>{formError}</FieldError>}
+          </div>
+        </Field>
+      </FieldGroup>
+    </form>
   )
 
   return (
@@ -192,7 +286,10 @@ export function PluginPanel({
             void query.refetch()
           }}
         >
-          <RefreshCw data-icon="inline-start" />
+          <RefreshCw
+            className={query.isFetching ? 'animate-spin' : undefined}
+            data-icon="inline-start"
+          />
           {t('control.refresh')}
         </Button>
       </div>
@@ -263,9 +360,24 @@ export function PluginPanel({
         </Alert>
       )}
       {message && (
-        <p role="status" className="text-sm">
-          {message}
-        </p>
+        <Alert
+          role="status"
+          className="border-success/30 bg-success-subtle text-success-foreground"
+        >
+          <CheckCircle2 className="text-success" />
+          <AlertDescription className="flex items-center justify-between gap-2 text-success-foreground">
+            <span>{message}</span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="size-6 shrink-0 text-success-foreground hover:bg-success/15"
+              aria-label={t('common.close')}
+              onClick={() => setMessage('')}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
       {query.isFetching && (
         <div className="flex flex-col gap-3" aria-busy="true">
@@ -294,7 +406,7 @@ export function PluginPanel({
           aria-label={t('plugins.views')}
           className="max-w-full overflow-x-auto group-data-[orientation=vertical]/tabs:h-9 group-data-[orientation=vertical]/tabs:flex-row"
         >
-          {['installed', 'available', 'marketplaces'].map(value => (
+          {(['installed', 'available', 'marketplaces'] as const).map(value => (
             <TabsTrigger
               key={value}
               value={value}
@@ -302,26 +414,53 @@ export function PluginPanel({
               className="flex-none after:absolute after:inset-x-2 after:bottom-0 after:border-b-2 after:border-transparent data-[state=active]:after:border-primary group-data-[orientation=vertical]/tabs:w-auto"
             >
               {t(`plugins.${value}`)}
+              {data && (
+                <span
+                  aria-hidden="true"
+                  className="text-xs tabular-nums text-muted-foreground"
+                >
+                  {tabCounts[value]}
+                </span>
+              )}
             </TabsTrigger>
           ))}
         </TabsList>
+        {manualActionForm}
         <search>
           <Field>
             <FieldLabel htmlFor={`${id}-search`}>
               {t('plugins.search')}
             </FieldLabel>
-            <Input
-              id={`${id}-search`}
-              type="search"
-              name="pluginSearch"
-              value={search}
-              onChange={event => {
-                setSearch(event.target.value)
-                setPage(0)
-              }}
-              spellCheck={false}
-              autoCapitalize="none"
-            />
+            <InputGroup>
+              <InputGroupAddon>
+                <Search aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                id={`${id}-search`}
+                type="search"
+                name="pluginSearch"
+                value={search}
+                onChange={event => {
+                  setSearch(event.target.value)
+                  setPage(0)
+                }}
+                spellCheck={false}
+                autoCapitalize="none"
+              />
+              {search && (
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton
+                    aria-label={t('common.clearSearch')}
+                    onClick={() => {
+                      setSearch('')
+                      setPage(0)
+                    }}
+                  >
+                    <X />
+                  </InputGroupButton>
+                </InputGroupAddon>
+              )}
+            </InputGroup>
           </Field>
         </search>
         {(['installed', 'available'] as const).map(value => (
@@ -344,11 +483,20 @@ export function PluginPanel({
                           key={`${plugin.id}-${plugin.scope}-${index}`}
                           variant="outline"
                           size="sm"
+                          className="bg-card"
                         >
                           <ItemContent className="min-w-0">
                             <ItemTitle className="flex-wrap break-all">
                               {plugin.name}
-                              <Badge variant="secondary">
+                              <Badge
+                                variant={
+                                  !plugin.installed
+                                    ? 'info'
+                                    : plugin.enabled === true
+                                      ? 'success'
+                                      : 'secondary'
+                                }
+                              >
                                 {plugin.installed
                                   ? t(
                                       plugin.enabled === null
@@ -422,6 +570,7 @@ export function PluginPanel({
                                   <Button
                                     size="sm"
                                     variant="outline"
+                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                                     disabled={!canAct}
                                     onClick={() =>
                                       void prepare(
@@ -452,12 +601,33 @@ export function PluginPanel({
                                 {t('plugins.details')}
                               </summary>
                             </Button>
-                            <pre
-                              dir="ltr"
-                              className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border p-3 text-xs select-text"
-                            >
-                              {plugin.metadata}
-                            </pre>
+                            <div className="mt-2 flex flex-col gap-2">
+                              {plugin.components.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {plugin.components.map(component => (
+                                    <Badge
+                                      key={component}
+                                      variant="outline"
+                                      className="font-mono text-[11px]"
+                                    >
+                                      {component}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="flex justify-end">
+                                <CopyControlValue
+                                  value={plugin.metadata}
+                                  label={`${plugin.name} · ${t('plugins.details')}`}
+                                />
+                              </div>
+                              <pre
+                                dir="ltr"
+                                className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/30 p-3 font-mono text-xs select-text"
+                              >
+                                {plugin.metadata}
+                              </pre>
+                            </div>
                           </details>
                         </Item>
                       )
@@ -487,7 +657,12 @@ export function PluginPanel({
                 {markets
                   .slice(currentPage * 50, (currentPage + 1) * 50)
                   .map(market => (
-                    <Item role="listitem" key={market.name} variant="outline">
+                    <Item
+                      role="listitem"
+                      key={market.name}
+                      variant="outline"
+                      className="bg-card"
+                    >
                       <ItemContent className="min-w-0">
                         <ItemTitle className="break-all">
                           {market.name}
@@ -510,6 +685,7 @@ export function PluginPanel({
                         <Button
                           size="sm"
                           variant="outline"
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                           disabled={!canAct}
                           onClick={() =>
                             void prepare('remove_marketplace', market.name)
@@ -542,7 +718,7 @@ export function PluginPanel({
             >
               {t('plugins.previous')}
             </Button>
-            <span className="text-sm">
+            <span className="text-sm tabular-nums">
               {t('plugins.page', {
                 page: currentPage + 1,
                 count: lastPage + 1,
@@ -556,61 +732,6 @@ export function PluginPanel({
               {t('plugins.next')}
             </Button>
           </nav>
-        )}
-        {(view === 'available' ||
-          (view === 'marketplaces' && cli !== 'agy')) && (
-          <form
-            noValidate
-            onSubmit={submit}
-            aria-label={t(
-              view === 'marketplaces'
-                ? 'plugins.action.add_marketplace'
-                : 'plugins.action.install'
-            )}
-          >
-            <FieldGroup>
-              <Field data-invalid={!!formError}>
-                <FieldLabel htmlFor={`${id}-target`}>
-                  {t(
-                    view === 'marketplaces'
-                      ? 'plugins.marketplaceSource'
-                      : cli === 'agy'
-                        ? 'plugins.installSource'
-                        : 'plugins.pluginId'
-                  )}
-                </FieldLabel>
-                <FieldDescription id={`${id}-hint`}>
-                  {t(
-                    view === 'marketplaces'
-                      ? 'plugins.marketplaceHelp'
-                      : 'plugins.installHelp'
-                  )}
-                </FieldDescription>
-                <Input
-                  id={`${id}-target`}
-                  name="pluginTarget"
-                  required
-                  maxLength={2048}
-                  value={target}
-                  disabled={locked}
-                  spellCheck={false}
-                  autoCapitalize="none"
-                  aria-invalid={!!formError}
-                  aria-describedby={`${id}-hint ${id}-error`}
-                  onChange={event => {
-                    setTarget(event.target.value)
-                    setFormError('')
-                  }}
-                />
-                <div ref={errorRef} id={`${id}-error`} tabIndex={-1}>
-                  {formError && <FieldError>{formError}</FieldError>}
-                </div>
-              </Field>
-              <Button type="submit" className="self-start" disabled={!canAct}>
-                {t('plugins.review')}
-              </Button>
-            </FieldGroup>
-          </form>
         )}
       </Tabs>
       {review && (

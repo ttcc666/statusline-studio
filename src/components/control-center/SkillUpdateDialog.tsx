@@ -14,6 +14,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
+import { diffLines } from '@/lib/diff'
 import { controlActions } from '@/lib/commands/control-center-commands'
 import type { ResourceSummary } from '@/lib/tauri-bindings'
 
@@ -105,7 +107,7 @@ export function SkillUpdateDialog({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-3xl"
+        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
         onInteractOutside={event => event.preventDefault()}
         onOpenAutoFocus={() => {
           opener.current = document.activeElement as HTMLElement
@@ -115,14 +117,14 @@ export function SkillUpdateDialog({
           opener.current?.focus()
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0 border-b px-6 py-5">
           <DialogTitle>
             {t('skillUpdate.title', { name: resource.name })}
           </DialogTitle>
           <DialogDescription>{t('skillUpdate.help')}</DialogDescription>
         </DialogHeader>
         <div
-          className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain"
+          className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-6"
           aria-busy={update.isFetching || busy}
         >
           {update.isFetching && <Skeleton className="h-24 w-full" />}
@@ -149,19 +151,23 @@ export function SkillUpdateDialog({
           {data && preview && (
             <>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-                <dt>{t('skillUpdate.current')}</dt>
-                <dd className="break-all font-mono text-xs">
+                <dt className="text-muted-foreground">
+                  {t('skillUpdate.current')}
+                </dt>
+                <dd className="break-all font-mono text-xs select-text">
                   {resource.origin?.version}
                 </dd>
-                <dt>{t('skillUpdate.upstream')}</dt>
-                <dd className="break-all font-mono text-xs">
+                <dt className="text-muted-foreground">
+                  {t('skillUpdate.upstream')}
+                </dt>
+                <dd className="break-all font-mono text-xs select-text">
                   {data.detail.entry.version}
                 </dd>
               </dl>
               <Button
                 variant="link"
                 size="sm"
-                className="self-start"
+                className="self-start px-0"
                 onClick={() =>
                   void controlActions
                     .openMarketSource(data.detail.entry.url)
@@ -176,6 +182,9 @@ export function SkillUpdateDialog({
                   <TabsTrigger value="new">
                     {t('skillUpdate.newContent')}
                   </TabsTrigger>
+                  <TabsTrigger value="diff">
+                    {t('skillUpdate.diff')}
+                  </TabsTrigger>
                   <TabsTrigger value="current">
                     {t('skillUpdate.currentContent')}
                   </TabsTrigger>
@@ -184,12 +193,45 @@ export function SkillUpdateDialog({
                   </TabsTrigger>
                 </TabsList>
                 <TabsContent value="new">
-                  <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap">
+                  <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap select-text">
                     {preview.content}
                   </pre>
                 </TabsContent>
+                <TabsContent value="diff">
+                  <pre
+                    dir="ltr"
+                    className="max-h-72 overflow-auto rounded-md border bg-muted/20 p-2 font-mono text-xs select-text"
+                  >
+                    {diffLines(data.currentContent, preview.content).map(
+                      (line, index) => (
+                        <div
+                          key={index}
+                          className={cn(
+                            'whitespace-pre-wrap break-words px-2 py-0.5',
+                            line.kind === 'add' &&
+                              'bg-success-subtle text-success-foreground',
+                            line.kind === 'remove' &&
+                              'bg-destructive/15 text-destructive'
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="me-2 inline-block w-3 select-none opacity-70"
+                          >
+                            {line.kind === 'add'
+                              ? '+'
+                              : line.kind === 'remove'
+                                ? '-'
+                                : ' '}
+                          </span>
+                          {line.text}
+                        </div>
+                      )
+                    )}
+                  </pre>
+                </TabsContent>
                 <TabsContent value="current">
-                  <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap">
+                  <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap select-text">
                     {data.currentContent}
                   </pre>
                 </TabsContent>
@@ -211,7 +253,7 @@ export function SkillUpdateDialog({
                   <p className="text-sm font-medium">
                     {t('skillUpdate.allFiles')}
                   </p>
-                  <pre className="max-h-64 overflow-auto rounded-md border p-4 text-xs">
+                  <pre className="max-h-64 overflow-auto rounded-md border p-4 font-mono text-xs select-text">
                     {preview.files.join('\n')}
                   </pre>
                 </TabsContent>
@@ -232,7 +274,7 @@ export function SkillUpdateDialog({
             </p>
           )}
         </div>
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t bg-card px-6 py-4">
           <Button
             variant="outline"
             disabled={cancelling}

@@ -159,7 +159,9 @@ describe('Native plugin center', () => {
     expect(
       screen.getByText('No matching plugins or sources')
     ).toBeInTheDocument()
-    await user.clear(screen.getByRole('searchbox'))
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByRole('searchbox')).toHaveValue('')
+    expect(screen.getByText('Tools')).toBeInTheDocument()
     await choose('Codex CLI')
     expect(pluginActions.read).toHaveBeenLastCalledWith(
       'codex',

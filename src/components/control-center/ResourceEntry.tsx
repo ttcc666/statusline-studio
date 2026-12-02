@@ -102,7 +102,7 @@ export function ResourceEntry({
               size="icon"
               variant="ghost"
               aria-disabled={locked || deployed}
-              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              className="hover:bg-destructive/10 hover:text-destructive aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-current"
               aria-label={t('control.deleteNamed', { name: resource.name })}
               onClick={() => {
                 if (!locked && !deployed) onRemove()

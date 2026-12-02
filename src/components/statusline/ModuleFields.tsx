@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { X } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -13,6 +15,12 @@ import {
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@/components/ui/input-group'
+import {
   Select,
   SelectContent,
   SelectGroup,
@@ -20,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { nerdIcons } from '@/lib/statusline/catalog'
 import {
   nativeFields,
@@ -40,6 +49,26 @@ import { cn } from '@/lib/utils'
 import type { Cli } from '@/lib/tauri-bindings'
 import { TextStyleFields } from './TextStyleFields'
 
+const categoryKeys: Record<string, string> = {
+  模型与上下文: 'studio.cat.modelContext',
+  费用与配额: 'studio.cat.costQuota',
+  运行与任务: 'studio.cat.runtimeTasks',
+  性能与环境: 'studio.cat.perfEnv',
+  代码与耗时: 'studio.cat.codeDuration',
+  工作区与模式: 'studio.cat.workspaceMode',
+  状态与模型: 'studio.cat.stateModel',
+  配额与Token: 'studio.cat.quotaTokens',
+  费用与任务: 'studio.cat.costTasks',
+  开发与Git: 'studio.cat.devGit',
+  AI与模型: 'studio.iconCat.ai',
+  状态与运行: 'studio.iconCat.status',
+  性能与计时: 'studio.iconCat.performance',
+  数据与缓存: 'studio.iconCat.data',
+  开发与环境: 'studio.iconCat.dev',
+}
+
+const iconCategories = [...new Set(nerdIcons.map(icon => icon.cat))]
+
 function ChooseIcon({
   item,
   onChange,
@@ -47,21 +76,41 @@ function ChooseIcon({
   item: StatusModule
   onChange: (hex: string) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
+  const [iconCat, setIconCat] = useState('')
   const [custom, setCustom] = useState('')
+  const translateCat = (cat: string) => {
+    if (i18n.language.startsWith('zh')) return cat
+    const key = categoryKeys[cat]
+    return key ? t(key) : cat
+  }
   const select = (hex: string) => {
     onChange(hex)
     setOpen(false)
   }
-  const matches = nerdIcons.filter(icon =>
-    [icon.name, icon.kw, icon.cat, icon.hex].some(value =>
-      value.toLowerCase().includes(search.trim().toLowerCase())
-    )
-  )
+  const matches = open
+    ? nerdIcons.filter(
+        icon =>
+          (!iconCat || icon.cat === iconCat) &&
+          [icon.name, icon.kw, icon.cat, icon.hex].some(value =>
+            value.toLowerCase().includes(search.trim().toLowerCase())
+          )
+      )
+    : []
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={next => {
+        setOpen(next)
+        if (next) {
+          setSearch('')
+          setIconCat('')
+          setCustom('')
+        }
+      }}
+    >
       <DialogTrigger asChild>
         <Button
           variant="outline"
@@ -73,52 +122,96 @@ function ChooseIcon({
           {iconGlyph(item.hex)}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{t('studio.icons')}</DialogTitle>
-          <DialogDescription>{item.name}</DialogDescription>
-        </DialogHeader>
-        <TextField
-          label={t('studio.searchIcons')}
-          value={search}
-          onChange={setSearch}
-        />
-        <div className="grid max-h-56 grid-cols-[repeat(auto-fill,minmax(2rem,1fr))] gap-2 overflow-y-auto p-1">
-          {matches.map(icon => (
+      {open && (
+        <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+          <DialogHeader className="shrink-0 border-b px-6 py-5">
+            <DialogTitle className="flex items-center gap-2">
+              <span>{t('studio.icons')}</span>
+              <Badge variant="secondary" className="font-mono">
+                <span className="statusline-glyph me-1">
+                  {iconGlyph(item.hex)}
+                </span>
+                {item.hex}
+              </Badge>
+            </DialogTitle>
+            <DialogDescription>{item.name}</DialogDescription>
+          </DialogHeader>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
+            <TextField
+              label={t('studio.searchIcons')}
+              value={search}
+              onChange={setSearch}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={iconCat === '' ? 'secondary' : 'ghost'}
+                onClick={() => setIconCat('')}
+              >
+                {t('studio.all')}
+              </Button>
+              {iconCategories.map(cat => (
+                <Button
+                  key={cat}
+                  type="button"
+                  size="sm"
+                  variant={iconCat === cat ? 'secondary' : 'ghost'}
+                  onClick={() => setIconCat(cat)}
+                >
+                  {translateCat(cat)}
+                </Button>
+              ))}
+            </div>
+            <div className="grid max-h-56 grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-2 overflow-y-auto rounded-md border bg-muted/20 p-2">
+              {matches.map(icon => {
+                const active = icon.hex.toUpperCase() === item.hex.toUpperCase()
+                return (
+                  <Button
+                    key={icon.hex}
+                    variant={active ? 'secondary' : 'outline'}
+                    size="icon-sm"
+                    className={cn(
+                      'statusline-glyph',
+                      active && 'border-primary bg-accent ring-1 ring-primary'
+                    )}
+                    title={`${icon.name} (${icon.hex})`}
+                    aria-label={icon.name}
+                    aria-pressed={active}
+                    onClick={() => select(icon.hex)}
+                  >
+                    {iconGlyph(icon.hex)}
+                  </Button>
+                )
+              })}
+            </div>
+            {matches.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                {t('studio.noIcons')}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-end gap-2 border-t bg-card px-6 py-4">
+            <div className="min-w-36 flex-1">
+              <TextField
+                label={t('studio.iconCode')}
+                value={custom}
+                maxLength={6}
+                onChange={setCustom}
+              />
+            </div>
             <Button
-              key={icon.hex}
-              variant="outline"
-              size="icon-sm"
-              className="statusline-glyph"
-              title={icon.name}
-              aria-label={icon.name}
-              onClick={() => select(icon.hex)}
+              disabled={!validIcon(custom)}
+              onClick={() => select(custom.toUpperCase())}
             >
-              {iconGlyph(icon.hex)}
+              {t('studio.select')}
             </Button>
-          ))}
-        </div>
-        {matches.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t('studio.noIcons')}</p>
-        )}
-        <div className="flex items-end gap-2">
-          <TextField
-            label={t('studio.iconCode')}
-            value={custom}
-            maxLength={6}
-            onChange={setCustom}
-          />
-          <Button
-            disabled={!validIcon(custom)}
-            onClick={() => select(custom.toUpperCase())}
-          >
-            {t('studio.select')}
-          </Button>
-          <Button variant="outline" onClick={() => select('DYNAMIC_RING')}>
-            {t('studio.dynamicRing')}
-          </Button>
-        </div>
-      </DialogContent>
+            <Button variant="outline" onClick={() => select('DYNAMIC_RING')}>
+              {t('studio.dynamicRing')}
+            </Button>
+          </div>
+        </DialogContent>
+      )}
     </Dialog>
   )
 }
@@ -139,8 +232,16 @@ export function ModuleFields({
   const { t, i18n } = useTranslation()
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
+  const [visibility, setVisibility] = useState<'all' | 'active' | 'hidden'>(
+    'all'
+  )
   const [showAdvanced, setShowAdvanced] = useState(false)
   const selected = new Set(draft.native)
+  const translateCat = (cat: string) => {
+    if (i18n.language.startsWith('zh')) return cat
+    const key = categoryKeys[cat]
+    return key ? t(key) : cat
+  }
   const fieldName = (item: StatusModule) =>
     i18n.language.startsWith('zh')
       ? item.name
@@ -151,6 +252,8 @@ export function ModuleFields({
     value.toLowerCase().includes(search.trim().toLowerCase())
   const visibleModule = (item: StatusModule) =>
     (!category || item.cat === category) &&
+    (visibility === 'all' ||
+      (visibility === 'active' ? item.row > 0 : item.row === 0)) &&
     [item.name, item.id, item.field ?? ''].some(matches) &&
     (!item.id.startsWith('data:') ||
       item.row > 0 ||
@@ -227,49 +330,93 @@ export function ModuleFields({
     )
 
   const categorized = [...new Set(draft.modules.map(item => item.cat))]
+  const activeCount = draft.modules.filter(item => item.row > 0).length
+  const shownCount = draft.modules.filter(visibleModule).length
+  const hasFilters =
+    Boolean(search.trim()) || !!category || visibility !== 'all'
   return (
     <>
       <Field className="shrink-0 gap-1">
         <FieldLabel htmlFor={addField}>{t('studio.filterModules')}</FieldLabel>
         <div className="flex gap-2">
-          <Input
-            id={addField}
-            value={search}
-            placeholder={t('studio.searchModulesHint')}
-            onChange={event => setSearch(event.target.value)}
-          />
-          {i18n.language.startsWith('zh') && (
-            <Select
-              value={category || '__all__'}
-              onValueChange={value =>
-                setCategory(value === '__all__' ? '' : value)
-              }
+          <InputGroup className="min-w-0 flex-1">
+            <InputGroupInput
+              id={addField}
+              value={search}
+              placeholder={t('studio.searchModulesHint')}
+              onChange={event => setSearch(event.target.value)}
+            />
+            {search && (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  aria-label={t('common.clearSearch')}
+                  onClick={() => setSearch('')}
+                >
+                  <X />
+                </InputGroupButton>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
+          <Select
+            value={category || '__all__'}
+            onValueChange={value =>
+              setCategory(value === '__all__' ? '' : value)
+            }
+          >
+            <SelectTrigger
+              className="w-32 shrink-0"
+              aria-label={t('studio.category')}
             >
-              <SelectTrigger
-                className="w-28 shrink-0"
-                aria-label={t('studio.category')}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="__all__">{t('studio.all')}</SelectItem>
-                  {categorized.map(value => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          )}
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="__all__">{t('studio.all')}</SelectItem>
+                {categorized.map(value => (
+                  <SelectItem key={value} value={value}>
+                    {translateCat(value)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </div>
       </Field>
-      <ToggleField
-        label={t('studio.showOfficialFields')}
-        value={showAdvanced}
-        onChange={setShowAdvanced}
-      />
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <ToggleGroup
+          type="single"
+          size="sm"
+          variant="outline"
+          value={visibility}
+          aria-label={t('studio.visibilityFilter')}
+          onValueChange={value => {
+            if (value) setVisibility(value as 'all' | 'active' | 'hidden')
+          }}
+        >
+          <ToggleGroupItem value="all" className="px-2.5 text-xs">
+            {t('studio.all')}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="active" className="px-2.5 text-xs">
+            {t('studio.activeModules', { count: activeCount })}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="hidden" className="px-2.5 text-xs">
+            {t('studio.hidden')}
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <div className="flex items-center gap-3">
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {t('control.resultCount', {
+              shown: shownCount,
+              total: draft.modules.length,
+            })}
+          </span>
+          <ToggleField
+            label={t('studio.showOfficialFields')}
+            value={showAdvanced}
+            onChange={setShowAdvanced}
+          />
+        </div>
+      </div>
       {!mcp && draft.presentation.adaptiveLayout && (
         <div
           id={`${addField}-priority-help`}
@@ -279,10 +426,25 @@ export function ModuleFields({
           <p>{t('studio.priorityHelp')}</p>
         </div>
       )}
-      {!draft.modules.some(visibleModule) && (
-        <p className="py-6 text-center text-sm text-muted-foreground">
-          {t('studio.noModules')}
-        </p>
+      {shownCount === 0 && (
+        <div className="flex flex-col items-center gap-2 py-6 text-center">
+          <p className="text-sm text-muted-foreground">
+            {t('studio.noModules')}
+          </p>
+          {hasFilters && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setSearch('')
+                setCategory('')
+                setVisibility('all')
+              }}
+            >
+              {t('control.clearFilters')}
+            </Button>
+          )}
+        </div>
       )}
       <ReorderList
         className="studio-module-columns"
@@ -320,14 +482,16 @@ export function ModuleFields({
                   : (item.field ?? item.id)
               }
             >
-              <div className="truncate text-sm font-medium">
-                {fieldName(item)}
+              <div className="flex items-center gap-1">
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  {fieldName(item)}
+                </span>
+                <TextStyleFields
+                  cli={cli}
+                  item={item}
+                  onChange={value => changeModule(item.id, value)}
+                />
               </div>
-              <TextStyleFields
-                cli={cli}
-                item={item}
-                onChange={value => changeModule(item.id, value)}
-              />
               {!mcp && draft.presentation.adaptiveLayout && (
                 <Select
                   value={String(modulePriority(item))}

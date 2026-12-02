@@ -1,6 +1,14 @@
 import { useId, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import {
+  CheckCircle2,
+  LoaderCircle,
+  MinusCircle,
+  TriangleAlert,
+  XCircle,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -14,6 +22,13 @@ import {
   payloadCapabilities,
 } from '@/lib/statusline/payload'
 import type { Token } from '@/lib/statusline/preview'
+
+const checkMeta = {
+  passed: { icon: CheckCircle2, variant: 'success' },
+  failed: { icon: XCircle, variant: 'destructive' },
+  missing: { icon: TriangleAlert, variant: 'warning' },
+  not_applicable: { icon: MinusCircle, variant: 'secondary' },
+} as const
 
 export function DiagnosticsPanel({
   cli,
@@ -108,23 +123,32 @@ export function DiagnosticsPanel({
         disabled={busy}
         onClick={() => environment.mutate()}
       >
+        {environment.isPending && (
+          <LoaderCircle className="animate-spin" data-icon="inline-start" />
+        )}
         {t('studio.checkEnvironment')}
       </Button>
       {environment.data && (
         <ul className="space-y-2 text-xs">
-          {environment.data.map(check => (
-            <li key={check.name} className="rounded border p-2">
-              <strong>
-                {check.name} ·{' '}
-                {t(
-                  `studio.check.${check.status as 'passed' | 'failed' | 'missing' | 'not_applicable'}`
-                )}
-              </strong>
-              <p className="mt-1 whitespace-pre-wrap break-all">
-                {check.detail}
-              </p>
-            </li>
-          ))}
+          {environment.data.map(check => {
+            const status = check.status as keyof typeof checkMeta
+            const meta = checkMeta[status] ?? checkMeta.not_applicable
+            const StatusIcon = meta.icon
+            return (
+              <li key={check.name} className="rounded-lg border bg-card p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong className="font-medium">{check.name}</strong>
+                  <Badge variant={meta.variant}>
+                    <StatusIcon aria-hidden="true" />
+                    {t(`studio.check.${status}`)}
+                  </Badge>
+                </div>
+                <p className="mt-1.5 whitespace-pre-wrap break-all text-muted-foreground">
+                  {check.detail}
+                </p>
+              </li>
+            )
+          })}
         </ul>
       )}
       <Field className="gap-2">
@@ -180,6 +204,9 @@ export function DiagnosticsPanel({
           disabled={busy || native || !payload.trim()}
           onClick={() => run.mutate()}
         >
+          {run.isPending && (
+            <LoaderCircle className="animate-spin" data-icon="inline-start" />
+          )}
           {t('studio.runDiagnostic')}
         </Button>
         <Button
@@ -199,18 +226,28 @@ export function DiagnosticsPanel({
         </p>
       )}
       {run.data?.stderr && (
-        <pre className="whitespace-pre-wrap break-all text-xs">
+        <pre className="rounded-md border bg-muted/40 p-3 whitespace-pre-wrap break-all font-mono text-xs">
           {run.data.stderr}
         </pre>
       )}
       {run.data && (
-        <ul className="space-y-1 text-xs">
+        <ul className="space-y-1.5 rounded-lg border bg-card p-3 text-xs">
           {run.data.capabilities.map(item => (
-            <li key={item.field} className="break-all">
-              <code>{item.field}</code> ·{' '}
-              {t(
-                item.provided ? 'studio.check.passed' : 'studio.check.missing'
-              )}
+            <li
+              key={item.field}
+              className="flex flex-wrap items-center justify-between gap-2 break-all"
+            >
+              <code className="font-mono">{item.field}</code>
+              <Badge variant={item.provided ? 'success' : 'warning'}>
+                {item.provided ? (
+                  <CheckCircle2 aria-hidden="true" />
+                ) : (
+                  <TriangleAlert aria-hidden="true" />
+                )}
+                {t(
+                  item.provided ? 'studio.check.passed' : 'studio.check.missing'
+                )}
+              </Badge>
             </li>
           ))}
         </ul>

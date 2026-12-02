@@ -207,76 +207,78 @@ export function ColorField({
           />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64" aria-label={label}>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={event => {
-            event.preventDefault()
-            if (valid) {
-              onChange(input.startsWith('#') ? input.toUpperCase() : input)
-              setOpen(false)
-            }
-          }}
-        >
-          <p className="text-sm font-medium">{label}</p>
-          <SelectField
-            label={t('studio.colorSource')}
-            value={value.startsWith('#') ? 'rgb' : value}
-            options={[
-              ['', t('studio.terminalDefault')],
-              ['rgb', t('studio.rgbColor')],
-              ...(codex
-                ? codexColors.map(color => [color, color] as const)
-                : []),
-            ]}
-            onChange={color => {
-              const next = color === 'rgb' ? '#FFFFFF' : color
-              setInput(next)
-              onChange(next)
+      {open && (
+        <PopoverContent align="end" className="w-64" aria-label={label}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={event => {
+              event.preventDefault()
+              if (valid) {
+                onChange(input.startsWith('#') ? input.toUpperCase() : input)
+                setOpen(false)
+              }
             }}
-          />
-          <div className="grid grid-cols-6 gap-2">
-            {palette.map(color => (
-              <Button
-                key={color}
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                aria-label={color}
-                aria-pressed={color.toLowerCase() === value.toLowerCase()}
-                onClick={() => {
-                  onChange(color)
-                  setInput(color)
-                }}
-              >
-                <span
-                  className="size-5 rounded-sm border border-black/15"
-                  style={{ backgroundColor: color }}
-                />
-              </Button>
-            ))}
-          </div>
-          <Field className="gap-2" data-invalid={!valid}>
-            <FieldLabel htmlFor={id}>{t('studio.hexColor')}</FieldLabel>
-            <Input
-              id={id}
-              value={input}
-              onChange={event => setInput(event.target.value)}
-              maxLength={7}
-              spellCheck={false}
-              aria-invalid={!valid}
-              aria-describedby={`${id}-hint`}
-              className="font-mono"
+          >
+            <p className="text-sm font-medium">{label}</p>
+            <SelectField
+              label={t('studio.colorSource')}
+              value={value.startsWith('#') ? 'rgb' : value}
+              options={[
+                ['', t('studio.terminalDefault')],
+                ['rgb', t('studio.rgbColor')],
+                ...(codex
+                  ? codexColors.map(color => [color, color] as const)
+                  : []),
+              ]}
+              onChange={color => {
+                const next = color === 'rgb' ? '#FFFFFF' : color
+                setInput(next)
+                onChange(next)
+              }}
             />
-            <FieldDescription id={`${id}-hint`}>
-              {t(valid ? 'studio.colorHint' : 'studio.invalidColor')}
-            </FieldDescription>
-          </Field>
-          <Button type="submit" size="sm" disabled={!valid}>
-            {t('studio.useColor')}
-          </Button>
-        </form>
-      </PopoverContent>
+            <div className="grid grid-cols-6 gap-2">
+              {palette.map(color => (
+                <Button
+                  key={color}
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label={color}
+                  aria-pressed={color.toLowerCase() === value.toLowerCase()}
+                  onClick={() => {
+                    onChange(color)
+                    setInput(color)
+                  }}
+                >
+                  <span
+                    className="size-5 rounded-sm border border-black/15"
+                    style={{ backgroundColor: color }}
+                  />
+                </Button>
+              ))}
+            </div>
+            <Field className="gap-2" data-invalid={!valid}>
+              <FieldLabel htmlFor={id}>{t('studio.hexColor')}</FieldLabel>
+              <Input
+                id={id}
+                value={input}
+                onChange={event => setInput(event.target.value)}
+                maxLength={7}
+                spellCheck={false}
+                aria-invalid={!valid}
+                aria-describedby={`${id}-hint`}
+                className="font-mono"
+              />
+              <FieldDescription id={`${id}-hint`}>
+                {t(valid ? 'studio.colorHint' : 'studio.invalidColor')}
+              </FieldDescription>
+            </Field>
+            <Button type="submit" size="sm" disabled={!valid}>
+              {t('studio.useColor')}
+            </Button>
+          </form>
+        </PopoverContent>
+      )}
     </Popover>
   )
 }

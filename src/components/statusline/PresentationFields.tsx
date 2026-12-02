@@ -94,7 +94,10 @@ export function PresentationFields({
   const set = (patch: Partial<Draft['presentation']>) =>
     onChange({ ...draft, presentation: { ...settings, ...patch } })
   return (
-    <div className="flex flex-col gap-4 rounded-lg border p-3">
+    <div className="flex flex-col gap-4 rounded-lg border bg-card p-4">
+      <h3 className="text-sm font-semibold">
+        {t('studio.sections.presentation')}
+      </h3>
       <ToggleField
         label={t('studio.healthColors')}
         value={settings.healthColors}

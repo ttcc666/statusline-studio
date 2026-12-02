@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { basicSetup, EditorView } from 'codemirror'
 import { Compartment, EditorState } from '@codemirror/state'
-import { StreamLanguage } from '@codemirror/language'
+import {
+  HighlightStyle,
+  StreamLanguage,
+  defaultHighlightStyle,
+  syntaxHighlighting,
+} from '@codemirror/language'
 import { json } from '@codemirror/lang-json'
 import { python } from '@codemirror/lang-python'
 import { powerShell } from '@codemirror/legacy-modes/mode/powershell'
@@ -43,8 +48,41 @@ const editorTheme = EditorView.theme({
   '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--muted)' },
   '&.cm-focused': { outline: '2px solid var(--ring)', outlineOffset: '-2px' },
 })
+const darkSyntaxPalette: Record<string, string> = {
+  '#404740': '#94a3b8',
+  '#708': '#c084fc',
+  '#219': '#93c5fd',
+  '#164': '#6ee7b7',
+  '#a11': '#86efac',
+  '#e40': '#fbbf24',
+  '#00f': '#60a5fa',
+  '#30a': '#a78bfa',
+  '#085': '#5eead4',
+  '#167': '#7dd3fc',
+  '#256': '#38bdf8',
+  '#00c': '#93c5fd',
+  '#940': '#94a3b8',
+  '#f00': '#f87171',
+}
+const darkHighlightStyle = HighlightStyle.define(
+  defaultHighlightStyle.specs.map(spec =>
+    typeof spec.color === 'string' && darkSyntaxPalette[spec.color]
+      ? { ...spec, color: darkSyntaxPalette[spec.color] }
+      : spec
+  )
+)
 const light = EditorView.theme({})
-const dark = EditorView.theme({}, { dark: true })
+const dark = [
+  EditorView.theme(
+    {
+      '.cm-selectionBackground, ::selection': {
+        backgroundColor: 'color-mix(in srgb, var(--primary) 30%, transparent)',
+      },
+    },
+    { dark: true }
+  ),
+  syntaxHighlighting(darkHighlightStyle),
+]
 const theme = new Compartment()
 
 function CodeView({ source, darkMode }: { source: Source; darkMode: boolean }) {

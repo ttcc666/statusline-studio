@@ -85,7 +85,11 @@ export function SyncPanel({
                     <Badge
                       key={item.cli}
                       variant={
-                        item.state === 'conflict' ? 'destructive' : 'secondary'
+                        item.state === 'conflict'
+                          ? 'destructive'
+                          : item.state === 'remove_pending'
+                            ? 'warning'
+                            : 'info'
                       }
                     >
                       {cliNames[item.cli]} · {t(`control.state.${item.state}`)}
