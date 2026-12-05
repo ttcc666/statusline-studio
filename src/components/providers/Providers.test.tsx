@@ -49,6 +49,7 @@ const provider: ProviderSummary = {
     opusModel: '',
     sonnetModel: '',
     haikuModel: '',
+    codexConnection: null,
   },
 }
 const status: ProviderStatus = {
@@ -102,6 +103,7 @@ beforeEach(async () => {
     data: {
       id: 17,
       restoring: false,
+      warnings: [],
       changes: [
         { path: status.configPath, fields: ['env.ANTHROPIC_AUTH_TOKEN'] },
       ],
@@ -513,7 +515,7 @@ describe('Provider workspace', () => {
     })
     vi.mocked(commands.planProviderRestore).mockResolvedValue({
       status: 'ok',
-      data: { id: 21, restoring: true, changes: [] },
+      data: { id: 21, restoring: true, changes: [], warnings: [] },
     })
     render(<ProviderStudio cli="codex" />)
     await user.click(await screen.findByRole('button', { name: /^Gateway B/ }))

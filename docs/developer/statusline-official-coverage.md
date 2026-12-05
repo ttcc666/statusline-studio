@@ -1,12 +1,14 @@
 # Statusline / Title 官方能力覆盖
 
-基线日期：2026-11-28。agy / Claude 使用当日在线官方文档，Codex 固定为稳定版 `rust-v0.172.0`。此表覆盖官方输入的全部叶子字段，包括数组和动态字典；不把 provider 未提供的数据列为可用能力。
+基线日期：2026-12-04。二次复核：Codex 稳定版与本机为 `0.174.0`；agy 稳定版与本机均为 `1.5.24`；Claude 官方 stable 通道 `2.1.332`、latest 正式版 `2.1.336`、本机 `2.1.334`。在线文档按版本差异解释，不将 latest 与 stable 通道混称。此表覆盖已公开输入的全部叶子字段，包括数组和动态字典；不把 provider 未提供的数据列为可用能力。本轮不升级 CLI。
 
 ## 来源与配置
 
 - [agy statusline](https://antigravity.google/docs/cli/statusline/)、[title](https://antigravity.google/docs/cli/title/)、[settings](https://antigravity.google/docs/settings?tab=cli)
 - [Claude statusline](https://code.claude.com/docs/en/statusline)、[settings-reference](https://code.claude.com/docs/en/settings-reference)、[env-vars](https://code.claude.com/docs/en/env-vars)
-- [Codex schema](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/config.schema.json)、[statusline 枚举](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/bottom_pane/status_line_setup.rs)、[title 枚举](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/bottom_pane/title_setup.rs)、[MCP 类型](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts)
+- [Codex 0.174.0 release](https://github.com/openai/codex/releases/tag/rust-v0.174.0)、[schema](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/core/config.schema.json)、[statusline 枚举](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/bottom_pane/status_line_setup.rs)、[title 枚举](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/bottom_pane/title_setup.rs)、[MCP 类型](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts)
+- [Claude 更新通道](https://code.claude.com/docs/en/setup#configure-release-channel)、[stable 端点](https://downloads.claude.ai/claude-code-releases/stable)、[latest 端点](https://downloads.claude.ai/claude-code-releases/latest)、[2.1.336 release](https://github.com/anthropics/claude-code/releases/tag/v2.1.336)
+- [agy 1.5.24 release](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.24)。官网 changelog 在首轮核对时只到 1.5.16，以官方 GitHub release 核对新版行为。
 
 | CLI    | 支持的配置                                                                                                                                                        | 模式语义                                                                                                        |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -17,6 +19,14 @@
 Claude 的 disabled / osc 同时关闭自动会话命名和终端会话状态报告；terminalProgressBarEnabled 不能保证覆盖该禁用行为。rename 选项只在 native 模式写入，其他模式保留草稿选择。终端进度报告适用 ConEmu、Ghostty 1.2+、iTerm2 3.6.6+ 等官方支持终端。
 
 ## 字段规则
+
+Codex 0.174.0 的原生枚举仍为 33/25 项。MCP 新增 `col`、`box`、`spacer`、`badge`、`code`、`list`、`list-item`、`icon`，以及 `row.justify`、`text.preserveWhitespace/maxLines`。工作台提供对应布局与模块控件；MCP provider 仍需 `/experimental` 的 Custom status line。新能力仅对实际请求 `app.cli_version >= 0.174.0` 的稳定版本输出；旧、未知或预发布客户端返回整个 JSON literal string，保留已选数据。布局与限制见[扩展契约](statusline-extensions.md)。
+
+Claude 的 `total_input_tokens/total_output_tokens` 是最近响应后的当前上下文值，不是累计消费；input 已包含缓存。`used_percentage/remaining_percentage` 在 stable 2.1.332 使用完整模型窗口；2.1.336 本地会话改用 auto-compact window，关闭自动压缩时仍用完整窗口。工作台保留官方百分比，另提供默认关闭的派生模块与标题项 `contextFull = total_input_tokens * 100 / context_window_size`，不加 output、不重复加缓存，缺失输入/窗口或窗口为零时隐藏。
+
+Claude 2.1.333+（晚于当前 stable）把标题忙碌标记与终端进度条移到 `/plugin → Built-in` 的内置插件。现有设置仍保留；工作台不代管插件。`CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` 同时关闭自动标题、后台自动命名与 OSC 7501 会话状态报告。2.1.336 修复 agents view 打开会话时未尊重该开关的问题。
+
+agy 1.5.24 修复旧 statusline 调用乱序覆盖新结果，1.5.23 修复 `/btw` 布局，1.5.22 修复 workflow 子代理用量/费用计数。未发现新增自定义 payload 字段或配置键；这些修复由 CLI 提供。
 
 每行都有独立模块，ID 固定为 `data:<路径>`，默认关闭。agy / Claude 同一 ID 也可进入纯文本标题；Codex MCP 字段只供状态栏，标题只能使用原生枚举。模块列表以 `JSON · 顶层组名` 分类，未启用的高级项按需展开或通过搜索显示，已启用项始终显示，避免首页同时挂载大量字段控件。标题可按分类、名称或路径搜索。原有常用组合模块保留。
 
@@ -216,6 +226,14 @@ Claude 版本条件：prompt_cache 与 spend_limit 百分比/重置字段需要 
 旧标题别名 spinner/project/thread 在草稿加载边界归一化为 activity/project-name/thread-title，保持顺序和启用状态；新增项默认关闭。普通项以 `|` 分隔，activity 相邻项使用空格。空闲时不显示 activity；thread-title 缺失时由官方使用线程 ID 回退，thread-name 缺失则隐藏。MCP snapshot 不包含 PR 或 task-progress，不能为这些值增加伪造模块。Codex 不提供边框。
 
 ## 实现与验证
+
+2026-12-04 二次审查同时核对固定 tag 的 `ui_tree/decode.rs`、`ui_tree/render.rs` 与 `ui_tree/render/prepare.rs`。修正诊断边界对孤立/嵌套 list-item 的误拒绝、无 props 节点接受空 props 的漏检、节点类型和枚举数组被隐式转成字符串的漏检，以及预览空白继承和 code 外层样式重置。列表计数包含最近 list 内的嵌套显式 item，内层 list 独立计数。
+
+本机真实 TUI 使用临时脚本和会话参数完成空会话验证：Codex `--strict-config` 接受 MCP provider 与标题配置，实际 `resources/read` 的 `app.cli_version=0.174.0`，返回两行 code/badge 树并更新 Starting/Ready 标题；`codex features list` 返回 `tui_extensions_statusline experimental true`。Claude `--settings` 显示模型、`0% full`、`v2.1.334`，真实启动 payload 的百分比为 null，input=0、window=1000000；agy 经本机 `agy` shell 入口加载 `--settings`，显示模型与 READY/version 两行，自定义标题由 AUTH/INIT 转 READY，payload 的百分比为 0、input=0、window=1048576。直接调用 agy.exe 未继承该 shell 入口的认证环境，不能等同用户日常启动方式。
+
+最终复核重新读取官方发布端点、类型、schema 与在线文档，版本和接口保持一致。补修草稿 iconName 数组被属性键转换误接受的问题，新增用例先失败后通过。另按 [0.174.0 FooterLayout](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/bottom_pane/chat_composer/composer_layout.rs) 校正多行说明：普通布局中状态与提示共用 2 行，独立状态区域按高度共用 2–4 行；实测快捷提示占一行时，两行输出会裁成一行加省略号。生成树的行数不保证等于终端可见行数。
+
+以上未发送模型请求，未覆盖全局 statusline/title 设置。Claude 2.1.336 的百分比口径依据官方文档与发行说明，并通过构造输入执行生成脚本验证；未声称运行过本机未安装的 2.1.336，亦未验证计费请求后的完整交互。复杂嵌套布局的浏览器预览仍为近似。
 
 目录 `official-fields.ts` 驱动 modules、titles、payload schema；`shell-fields.ts` 提供 PowerShell / Python 格式器。常用组合模块仍使用既有脚本。仅计算启用的数据项，不增加网络请求或转录扫描。模拟值明确为示例；真实诊断调用实际生成脚本。
 

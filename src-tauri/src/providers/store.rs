@@ -15,6 +15,16 @@ pub enum ProviderAuth {
     ApiKey,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexConnection {
+    pub supports_websockets: bool,
+    pub websocket_connect_timeout_ms: Option<u32>,
+    pub stream_idle_timeout_ms: Option<u32>,
+    pub request_max_retries: Option<u32>,
+    pub stream_max_retries: Option<u32>,
+}
+
 #[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderConfig {
@@ -25,6 +35,8 @@ pub struct ProviderConfig {
     pub opus_model: String,
     pub sonnet_model: String,
     pub haiku_model: String,
+    #[serde(default)]
+    pub codex_connection: Option<CodexConnection>,
 }
 
 #[derive(Deserialize, Type)]
@@ -136,6 +148,20 @@ fn validate(config: &ProviderConfig, cli: Cli) -> Result<()> {
     validate_base_url(&config.base_url, cli)?;
     if cli == Cli::Codex && config.model.is_empty() {
         return Err("Codex requires a model ID".into());
+    }
+    if let Some(connection) = &config.codex_connection {
+        if cli != Cli::Codex {
+            return Err("Custom connection settings are only supported by Codex".into());
+        }
+        if connection
+            .request_max_retries
+            .is_some_and(|value| value > 100)
+            || connection
+                .stream_max_retries
+                .is_some_and(|value| value > 100)
+        {
+            return Err("Codex retry counts must be between 0 and 100".into());
+        }
     }
     if cli != Cli::Claude
         && (config.auth != ProviderAuth::Bearer

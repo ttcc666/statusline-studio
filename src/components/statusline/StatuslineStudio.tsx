@@ -128,10 +128,12 @@ function Workbench({
     draft: Draft
     rows: Token[][]
   } | null>(null)
-  const real = realPreview?.draft === draft
+  const simulation = preview(cli, draft)
+  const previewError = simulation.error
+  const real = realPreview?.draft === draft && !previewError
   const terminal = real
     ? { title: cliNames[cli], rows: realPreview.rows }
-    : preview(cli, draft)
+    : simulation
   const [plan, setPlan] = useState<DeploymentPlan | null>(null)
   const [confirmRestore, setConfirmRestore] = useState(false)
   const [darkTerminal, setDarkTerminal] = useState(true)
@@ -300,7 +302,7 @@ function Workbench({
           </Button>
           <Button
             size="sm"
-            disabled={!writable || busy}
+            disabled={!writable || busy || !!previewError}
             onClick={event => inspectRequest(event.currentTarget, request)}
           >
             <Upload data-icon="inline-start" />
@@ -308,6 +310,13 @@ function Workbench({
           </Button>
         </div>
       </header>
+      {previewError && (
+        <Alert variant="destructive" className="m-3 w-auto shrink-0">
+          <AlertDescription>
+            {t('studio.codex.previewLimit', { reason: previewError })}
+          </AlertDescription>
+        </Alert>
+      )}
       {(status.error || status.data?.configError || !windows) && (
         <Alert
           variant={windows ? 'destructive' : 'default'}
@@ -552,7 +561,9 @@ function Workbench({
                         : undefined
                     }
                   >
-                    {terminal.rows.length ? (
+                    {previewError ? (
+                      <p className="opacity-70">{previewError}</p>
+                    ) : terminal.rows.length ? (
                       terminal.rows.map((row, rowIndex) => (
                         <div
                           className={cn(
@@ -565,7 +576,11 @@ function Workbench({
                           key={rowIndex}
                         >
                           {row.map((token, index) => (
-                            <PreviewToken key={index} token={token} />
+                            <PreviewToken
+                              key={index}
+                              token={token}
+                              columns={draft.sim.columns || 120}
+                            />
                           ))}
                         </div>
                       ))
@@ -616,6 +631,7 @@ function Workbench({
                       key={sources.map(source => source.name).join(',')}
                       sources={sources}
                       darkMode={resolvedTheme === 'dark'}
+                      disabled={!!previewError}
                     />
                   </div>
                 )}

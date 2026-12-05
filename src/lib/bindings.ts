@@ -522,6 +522,7 @@ export type ClaudeTitleMode = "native" | "osc" | "disabled" | "unmanaged"
 export type Cli = "agy" | "claude" | "codex"
 export type CliStatus = { configPath: string; mode: Mode | null; provider: string | null; configError: string | null; draft: string | null; backupPath: string | null }
 export type ClientVersion = { cli: Cli; version: string | null; error: string | null }
+export type CodexConnection = { supportsWebsockets: boolean; websocketConnectTimeoutMs: number | null; streamIdleTimeoutMs: number | null; requestMaxRetries: number | null; streamMaxRetries: number | null }
 export type ControlChange = { cli: Cli; name: string; kind: ResourceKind; path: string; action: string; files: number }
 export type ControlPlan = { id: number; project: ControlProject | null; changes: ControlChange[]; restoring: boolean; plaintextCredentials: boolean }
 export type ControlProject = { id: string; name: string; path: string }
@@ -558,11 +559,12 @@ export type PluginPlan = { id: number; request: PluginRequest; args: string[]; a
 export type PluginRequest = { cli: Cli; action: PluginAction; target: string }
 export type ProviderAuth = "bearer" | "api_key"
 export type ProviderChange = { path: string; fields: string[] }
-export type ProviderConfig = { name: string; baseUrl: string; model: string; auth: ProviderAuth; opusModel: string; sonnetModel: string; haikuModel: string }
+export type ProviderConfig = { name: string; baseUrl: string; model: string; auth: ProviderAuth; opusModel: string; sonnetModel: string; haikuModel: string; codexConnection?: CodexConnection | null }
 export type ProviderModel = { id: string; name: string }
-export type ProviderPlan = { id: number; changes: ProviderChange[]; restoring: boolean }
+export type ProviderPlan = { id: number; changes: ProviderChange[]; restoring: boolean; warnings: ProviderWarning[] }
 export type ProviderStatus = { providers: ProviderSummary[]; activeId: string | null; pendingChanges: boolean; drifted: boolean; canRestore: boolean; configPath: string }
 export type ProviderSummary = { id: string; revision: number; config: ProviderConfig; hasKey: boolean }
+export type ProviderWarning = "removed_responses_websockets" | "removed_responses_websockets_v2"
 /**
  * Error types for recovery operations (typed for frontend matching)
  */

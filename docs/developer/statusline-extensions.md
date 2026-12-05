@@ -2,9 +2,9 @@
 
 沿用 Draft → preview / generateOutput → typed commands → Rust 预检/快照/原子写入。组合指标由 `extra-modules.ts` 注册，官方原始字段由 `official-fields.ts` 注册；`presentation.ts` 保存展示规则，`shell-presentation.ts` 将同一规则生成 PowerShell。Codex 保持 MCP `resources/read` 协议，支持 `wrap` / `nowrap`，旧草稿默认 `wrap`。
 
-## 样式与布局契约（2026-11-28）
+## 样式与布局契约（2026-12-04）
 
-官方来源为 [agy](https://antigravity.google/docs/cli/statusline/)、[Claude Code](https://code.claude.com/docs/en/statusline) 和 [Codex 0.172.0 UI 类型](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts)。字体、字号仍由终端管理。
+官方来源为 [agy](https://antigravity.google/docs/cli/statusline/)、[Claude Code](https://code.claude.com/docs/en/statusline) 和 [Codex 0.174.0 UI 类型](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts)。版本/通道及固定发行证据见[官方覆盖](statusline-official-coverage.md)。字体、字号仍由终端管理。
 
 - `capabilities.ts` 管理颜色、边框和 URL 边界。旧草稿默认两行、无边框、无新增文字效果/链接；agy 管理项为 null，表示保留现有配置。草稿与导出边界拒绝非法颜色、URL、行号和非安全整数 gap。
 - `layout.ts` 与 `shell-layout.ts` 使用等价宽高预算：先减小留白，宽度不足 3 列或高度不足 3 行时去掉边框；空内容不输出空框。边框是脚本字符，不能写入官方不存在的 settings 属性。内容行最多 128，删除非空行须先移动模块。
@@ -14,6 +14,22 @@
 - `PreviewToken.tsx` 只在用户点击链接后调用 opener；解析和模拟不发网络请求。语义颜色仅为近似展示，导出保留 token。Codex 原生模式只编辑 33 项官方字段和主题色开关，不生成 MCP 样式或边框。
 
 ## 数据边界
+
+### Codex 稳定布局与 Claude 上下文（2026-12-04）
+
+`codex-layout.ts` 定义 `Draft.codexLayout`（row/rows/col/box-row/box-col/list、justify、columnGap、marker）和可选的 `StatusModule.codex`（text/badge/code、badgeColor、iconName、spacerBefore、preserveWhitespace、maxLines）。旧草稿补默认单行，不改变选项顺序。多行按模块 row 分组；切回单行把启用项归到第 1 行。其他布局使用所有 row>0 项。box 是 flex 布局，不是边框。spacer 仅由横向布局生成。
+
+图标统一由 `ModuleFields.tsx` 的 ChooseIcon 面板选择，Codex 内置命名图标作为独立分类加入原有图标网格。触发按钮和选中标记读取实际 iconName/hex；选择 Nerd Font、自定义 hex 或动态圆环时清空 iconName，选择命名图标时保留原 hex，均保留其他 codex 样式并开启 showIcon。高级显示不再提供重复的命名图标下拉框。
+
+草稿导入只接受字符串 iconName；不能让数组经属性键转换成为有效图标名。布局描述的是生成树，不保证可见行数：Codex 0.174.0 的 FooterLayout 在普通布局中给状态与提示合计 2 行，独立状态区域按高度给 2–4 行，提示会占用其中的行数。实际显示还受输入区和终端高度约束，超出时可裁剪并出现省略号。
+
+TS 模拟树与生成的 Python 树遵守相同结构；`diagnostic-ui.ts` 在外部输入边界拒绝非法属性、badge 子节点组合、未知 icon、非法 gap/maxLines 及资源超限。没有 props 的节点也拒绝空 props 对象。list-item 可独立出现或经过容器嵌套；最近 list 的计数涵盖嵌套显式 item，内层 list 独立计数。icon/spacer 可以没有 children，不能按必有 children 遍历。Python 通过 `app.cli_version` 数字元组判断稳定版 >=0.174.0；未知、旧版或 prerelease 在选用新能力时整个树返回 literal string，诊断附带 `compatibility: "plain-text"`。未使用新能力的旧单行不强制降级。无数据仍为 null，兼容路径不吞错误或丢弃字段。
+
+`PreviewToken.tsx` 使用 flex 展示列、列表、对齐、spacer、badge 和 code；列中的空元素保留行槽，嵌套横向 row 按内容宽度。`codex-text.ts` 按终端字符宽度换行并限制 maxLines。同一 text 的 maxLines 优先于自身 preserveWhitespace，但不会取消从父节点继承的空白保留；子节点 false 也不取消继承。code 保留空白、重置外层粗体与颜色，内部可显式重设样式。省略号不继承链接，命名图标作为整体截断。模拟中使用预览列宽；实际可用宽度由 Codex 终端决定。浏览器主题色、字体、组合 emoji、复杂嵌套分配宽度仅为近似，不能据模拟声称完成真实 TUI 验收。
+
+模拟预览仅将 `CodexUiLimitError` 转换为明确的错误结果；其他异常继续抛出。超限时工作台仍可编辑和保存草稿，并支持独立标题预检，但禁止完整配置预检与源码复制、导出。错误提示不依赖预览侧栏是否展开；减少模块、文本或嵌套样式后自动恢复。真实数据的最终容量限制仍由 Python 生成器校验。
+
+Claude 组合上下文的 Token 值优先取 `total_input_tokens`，缺失时用当前 input+cache_read+cache_creation，不加 output。`contextFull` 是默认关闭的派生模块和标题项，使用 `total_input_tokens / context_window_size`，不覆盖 CLI 自带百分比。缺失/零窗口、缺失 input 时隐藏，明确 input=0 时显示 0%。stable 2.1.332 与 latest 2.1.336 的百分比窗口差异见官方覆盖。TitleOnly、所有权恢复和可选 bool/null 的语义不变。
 
 ### 运行预算与共享状态（2026-12-01）
 

@@ -61,6 +61,9 @@ export function TitleOptions({
     )
   return (
     <>
+      <p className="text-xs text-muted-foreground">
+        {t('studio.claudeTitleVersionHelp')}
+      </p>
       <SelectField
         label={t('studio.claudeTitleMode')}
         value={draft.claudeTitleMode}

@@ -108,6 +108,9 @@ async function prepareRelease() {
 
     console.log('\n📦 Updating lock files...')
     exec('npm install --package-lock-only', { silent: true })
+    exec(
+      'cargo update --manifest-path src-tauri/Cargo.toml --workspace --offline'
+    )
     console.log('✅ Lock files updated')
 
     console.log('\n🔍 Verifying configurations...')

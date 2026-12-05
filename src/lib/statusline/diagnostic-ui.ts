@@ -1,9 +1,12 @@
 import { validColor, validLink } from './capabilities'
 import type { Token } from './preview'
+import { badgeColors, codexIcons } from './codex-layout'
+
+export class CodexUiLimitError extends Error {}
 
 export function codexUiRows(tree: unknown): Token[][] {
   if (new TextEncoder().encode(JSON.stringify(tree)).length > 65536)
-    throw new Error('Codex UI exceeds 64 KiB')
+    throw new CodexUiLimitError('Codex UI exceeds 64 KiB')
   let nodes = 0
   let bytes = 0
   function visit(
@@ -13,20 +16,40 @@ export function codexUiRows(tree: unknown): Token[][] {
   ): Token | null {
     if (node === null) return null
     if (++nodes > 256 || depth > 16)
-      throw new Error('Codex UI exceeds node or depth limit')
+      throw new CodexUiLimitError('Codex UI exceeds node or depth limit')
     if (typeof node === 'string') {
       bytes += new TextEncoder().encode(node).length
-      if (bytes > 16384) throw new Error('Codex UI exceeds text limit')
+      if (bytes > 16384)
+        throw new CodexUiLimitError('Codex UI exceeds text limit')
       return { ...inherited, text: node }
     }
     if (typeof node !== 'object' || !node || Array.isArray(node))
       throw new Error('Invalid Codex UI node')
     const input = node as Record<string, unknown>
     if (
-      !['text', 'row', 'link', 'bold', 'italic', 'underline'].includes(
-        String(input.type)
-      ) ||
-      !Array.isArray(input.children)
+      typeof input.type !== 'string' ||
+      ![
+        'text',
+        'row',
+        'col',
+        'box',
+        'spacer',
+        'badge',
+        'code',
+        'list',
+        'list-item',
+        'icon',
+        'link',
+        'bold',
+        'italic',
+        'underline',
+      ].includes(input.type) ||
+      (input.children === undefined
+        ? !['spacer', 'icon'].includes(input.type)
+        : !Array.isArray(input.children)) ||
+      Object.keys(input).some(
+        key => !['type', 'props', 'children'].includes(key)
+      )
     )
       throw new Error('Invalid Codex UI element')
     if (
@@ -37,6 +60,75 @@ export function codexUiRows(tree: unknown): Token[][] {
     )
       throw new Error('Invalid Codex UI props')
     const props = (input.props ?? {}) as Record<string, unknown>
+    const type = input.type as string
+    const allowed: Record<string, string[]> = {
+      text: [
+        'color',
+        'weight',
+        'italic',
+        'underline',
+        'preserveWhitespace',
+        'maxLines',
+      ],
+      row: ['gap', 'background', 'wrap', 'justify'],
+      col: ['gap'],
+      box:
+        props.direction === 'row'
+          ? ['direction', 'gap', 'background', 'wrap', 'justify']
+          : ['direction', 'gap'],
+      link: ['href', 'title'],
+      badge: ['color'],
+      icon: ['name', 'inline'],
+      list: ['marker'],
+    }
+    if (
+      (input.props !== undefined && !Object.hasOwn(allowed, type)) ||
+      Object.keys(props).some(key => !allowed[type]?.includes(key))
+    )
+      throw new Error('Invalid Codex UI property')
+    if (
+      type === 'box' &&
+      props.direction !== undefined &&
+      !['row', 'col'].includes(props.direction as string)
+    )
+      throw new Error('Invalid Codex box direction')
+    const rawChildren = (input.children ?? []) as unknown[]
+    if (['spacer', 'icon'].includes(type) && rawChildren.length)
+      throw new Error('Invalid Codex leaf children')
+    if (
+      type === 'list' &&
+      (rawChildren.some(child => child === null) ||
+        (props.marker !== undefined &&
+          !['bullet', 'number', 'none'].includes(props.marker as string)))
+    )
+      throw new Error('Invalid Codex list')
+    if (type === 'badge') {
+      const labels = rawChildren.filter(
+        child => typeof child === 'string'
+      ).length
+      const icons = rawChildren.filter(
+        child =>
+          typeof child === 'object' &&
+          child !== null &&
+          (child as Record<string, unknown>).type === 'icon'
+      ).length
+      if (
+        labels > 1 ||
+        icons > 1 ||
+        labels + icons !== rawChildren.length ||
+        !rawChildren.length ||
+        (props.color !== undefined &&
+          !badgeColors.includes(props.color as (typeof badgeColors)[number]))
+      )
+        throw new Error('Invalid Codex badge')
+    }
+    if (
+      type === 'icon' &&
+      (typeof props.name !== 'string' ||
+        !Object.hasOwn(codexIcons, props.name) ||
+        (props.inline !== undefined && typeof props.inline !== 'boolean'))
+    )
+      throw new Error('Invalid Codex icon')
     const style = { ...inherited }
     if (input.type === 'text') {
       if (props.color != null) {
@@ -56,6 +148,21 @@ export function codexUiRows(tree: unknown): Token[][] {
           style[key] = props[key]
         }
       }
+      if (
+        props.preserveWhitespace !== undefined &&
+        typeof props.preserveWhitespace !== 'boolean'
+      )
+        throw new Error('Invalid Codex whitespace preservation')
+      if (
+        props.maxLines !== undefined &&
+        (!Number.isSafeInteger(props.maxLines) ||
+          (props.maxLines as number) < 1)
+      )
+        throw new Error('Invalid Codex text maxLines')
+      style.preserveWhitespace =
+        inherited.preserveWhitespace === true ||
+        (props.preserveWhitespace === true && props.maxLines === undefined)
+      style.maxLines = props.maxLines as number | undefined
     } else if (input.type === 'bold') style.weight = 'bold'
     else if (input.type === 'italic') style.italic = true
     else if (input.type === 'underline') style.underline = true
@@ -67,7 +174,7 @@ export function codexUiRows(tree: unknown): Token[][] {
       style.href = props.href
       style.linkTitle =
         props.title == null ? undefined : (props.title as string)
-    } else if (input.type === 'row') {
+    } else if (['row', 'col', 'box'].includes(type)) {
       if (!Number.isSafeInteger(props.gap) || (props.gap as number) < 0)
         throw new Error('Invalid Codex row gap')
       if (
@@ -76,28 +183,123 @@ export function codexUiRows(tree: unknown): Token[][] {
         props.wrap !== 'nowrap'
       )
         throw new Error('Invalid Codex row wrap')
+      if (
+        props.justify !== undefined &&
+        !['start', 'center', 'end', 'between'].includes(props.justify as string)
+      )
+        throw new Error('Invalid Codex row justify')
       if (props.background != null) {
         if (!validColor(props.background, true) || !props.background)
           throw new Error('Invalid Codex row background')
         style.background = props.background
       }
     }
-    const children = input.children
-      .map(child => visit(child, style, depth + 1))
+    if (type === 'code') {
+      style.code = true
+      style.preserveWhitespace = true
+      style.weight = 'normal'
+      delete style.color
+      delete style.background
+    }
+    if (type === 'badge')
+      style.badge = (props.color ?? 'secondary') as NonNullable<Token['badge']>
+    if (type === 'icon')
+      return {
+        ...style,
+        text: codexIcons[props.name as keyof typeof codexIcons],
+        icon: true,
+      }
+    if (type === 'spacer') return { ...style, text: '', spacer: true }
+    // Layout and clamping apply to this node, not every descendant.
+    const inheritedStyle = { ...style }
+    delete inheritedStyle.maxLines
+    delete inheritedStyle.badge
+    let children = rawChildren
+      .map(child => visit(child, inheritedStyle, depth + 1))
       .filter((child): child is Token => child !== null)
-    if (input.type === 'row') {
+    const horizontal =
+      type === 'row' || (type === 'box' && props.direction === 'row')
+    const vertical =
+      type === 'col' || (type === 'box' && props.direction !== 'row')
+    const groupStrings =
+      vertical ||
+      type === 'box' ||
+      (horizontal &&
+        (props.justify !== undefined || children.some(child => child.spacer)))
+    if (groupStrings) {
+      const grouped: Token[] = []
+      let previousWasString = false
+      for (let index = 0, childIndex = 0; index < rawChildren.length; index++) {
+        const raw = rawChildren[index]
+        if (raw === null) continue
+        const child = children[childIndex++] as Token
+        const previous = grouped.at(-1)
+        if (typeof raw === 'string' && previousWasString && previous)
+          previous.text += child.text
+        else grouped.push(child)
+        previousWasString = typeof raw === 'string'
+      }
+      children = grouped
+    }
+    if (horizontal) {
       children.forEach((child, index) => {
         if (index > 0) child.gap = props.gap as number
+      })
+    }
+    if (type === 'badge') {
+      children = children.map(child => ({
+        ...child,
+        text: child.text.replace(/\s+/g, ' ').trim(),
+      }))
+    }
+    if (type === 'list') {
+      children = children.map(child =>
+        child.listItem
+          ? child
+          : { text: child.text, children: [child], listItem: true }
+      )
+      const items: Token[] = []
+      function collectItems(node: Token) {
+        if (node.layout === 'list') return
+        if (node.listItem) items.push(node)
+        node.children?.forEach(collectItems)
+      }
+      children.forEach(collectItems)
+      const marker = props.marker ?? 'bullet'
+      const indent =
+        marker === 'none'
+          ? 0
+          : marker === 'number'
+            ? String(items.length).length + 2
+            : 3
+      items.forEach((item, index) => {
+        item.listPrefix =
+          marker === 'none' ? '' : marker === 'number' ? `${index + 1}.` : '•'
+        item.listIndent = indent
       })
     }
     return {
       ...style,
       text: children.map(child => child.text).join(''),
       children,
-      wrap:
-        input.type === 'row'
-          ? ((props.wrap as Token['wrap']) ?? 'nowrap')
+      layout: horizontal
+        ? 'row'
+        : vertical
+          ? 'col'
+          : type === 'list'
+            ? 'list'
+            : undefined,
+      layoutGap: vertical ? (props.gap as number) : undefined,
+      justify: horizontal ? (props.justify as Token['justify']) : undefined,
+      marker:
+        type === 'list'
+          ? ((props.marker ?? 'bullet') as Token['marker'])
           : undefined,
+      textBlock: type === 'text',
+      listItem: type === 'list-item',
+      wrap: horizontal
+        ? ((props.wrap as Token['wrap']) ?? 'nowrap')
+        : undefined,
     }
   }
   const root = visit(tree, {}, 0)

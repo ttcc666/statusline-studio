@@ -142,9 +142,11 @@ function CodeView({ source, darkMode }: { source: Source; darkMode: boolean }) {
 export function SourcePanel({
   sources,
   darkMode,
+  disabled = false,
 }: {
   sources: [Source, ...Source[]]
   darkMode: boolean
+  disabled?: boolean
 }) {
   const { t } = useTranslation()
   const copy = (source: Source) =>
@@ -201,6 +203,7 @@ export function SourcePanel({
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={disabled}
                 onClick={() => void copy(source)}
               >
                 <Copy data-icon="inline-start" />
@@ -209,6 +212,7 @@ export function SourcePanel({
               <Button
                 variant="ghost"
                 size="sm"
+                disabled={disabled}
                 onClick={() => void save(source)}
               >
                 <Download data-icon="inline-start" />

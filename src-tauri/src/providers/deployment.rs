@@ -29,6 +29,8 @@ pub(super) struct State {
     pub active: Option<ActiveProvider>,
     pub last_backup: Option<String>,
     pub baseline: Option<Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_connection_baseline: Option<Vec<u8>>,
     pub files: Vec<FileChange>,
 }
 
@@ -56,12 +58,20 @@ pub struct ProviderChange {
     pub fields: Vec<String>,
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderWarning {
+    RemovedResponsesWebsockets,
+    RemovedResponsesWebsocketsV2,
+}
+
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderPlan {
     pub id: u32,
     pub changes: Vec<ProviderChange>,
     pub restoring: bool,
+    pub warnings: Vec<ProviderWarning>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -147,13 +157,20 @@ fn configure(
     provider: Option<&StoredProvider>,
     before: Option<Vec<u8>>,
     baseline: Option<&[u8]>,
+    connection_baseline: Option<&[u8]>,
 ) -> Result<(Vec<FileChange>, Vec<ProviderChange>)> {
     let mut files = vec![];
     let mut changes = vec![];
     let key = provider
         .map(|p| p.key.as_deref().ok_or("Save an API key before switching"))
         .transpose()?;
-    let after = adapters::configuration(loc, before.as_deref(), baseline, provider)?;
+    let after = adapters::configuration(
+        loc,
+        before.as_deref(),
+        baseline,
+        provider,
+        connection_baseline,
+    )?;
     let fields = adapters::changed_keys(loc.cli, before.as_deref(), &after)?;
     // Keep the exact input used to render the output as the transaction's snapshot.
     file(
@@ -247,7 +264,23 @@ fn prepare(
     if read_file(&loc.data.join("state.bin"))?.is_none() {
         state.baseline = before.clone();
     }
-    let (mut files, changes) = configure(loc, provider, before, state.baseline.as_deref())?;
+    let warnings = adapters::warnings(loc.cli, before.as_deref())?;
+    let custom_connection =
+        loc.cli == Cli::Codex && provider.is_some_and(|p| p.config.codex_connection.is_some());
+    if custom_connection && state.codex_connection_baseline.is_none() {
+        // Capture the defaults at the first override, not at the first provider switch.
+        state.codex_connection_baseline = Some(before.clone().unwrap_or_default());
+    }
+    let (mut files, changes) = configure(
+        loc,
+        provider,
+        before,
+        state.baseline.as_deref(),
+        state.codex_connection_baseline.as_deref(),
+    )?;
+    if !custom_connection {
+        state.codex_connection_baseline = None;
+    }
     slot.0 = slot.0.checked_add(1).ok_or("Preview ID limit reached")?;
     let id = slot.0;
     let timestamp = SystemTime::now()
@@ -279,6 +312,7 @@ fn prepare(
         id,
         changes,
         restoring: false,
+        warnings,
     })
 }
 
@@ -344,6 +378,7 @@ pub(crate) fn restore_preview(
         id,
         changes,
         restoring: true,
+        warnings: vec![],
     })
 }
 

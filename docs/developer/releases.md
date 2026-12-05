@@ -28,7 +28,7 @@ This script will:
 
 1. Verify the git working tree is clean
 2. Run all quality checks (`npm run check:all`)
-3. Sync the version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, and `package-lock.json`
+3. Sync the version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `package-lock.json`, and `src-tauri/Cargo.lock`. Cargo updates workspace packages offline, preserving locked registry dependency versions.
 4. Run `cargo check --manifest-path src-tauri/Cargo.toml --locked`
 5. Optionally commit, tag (`v0.2.0`), and push `main` + tags to `origin`
 

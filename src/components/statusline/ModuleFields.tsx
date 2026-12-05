@@ -48,6 +48,12 @@ import {
 import { cn } from '@/lib/utils'
 import type { Cli } from '@/lib/tauri-bindings'
 import { TextStyleFields } from './TextStyleFields'
+import { CodexModuleFields } from './CodexModuleFields'
+import {
+  codexIcons,
+  defaultCodexModuleStyle,
+  type CodexModuleStyle,
+} from '@/lib/statusline/codex-layout'
 
 const categoryKeys: Record<string, string> = {
   模型与上下文: 'studio.cat.modelContext',
@@ -68,30 +74,58 @@ const categoryKeys: Record<string, string> = {
 }
 
 const iconCategories = [...new Set(nerdIcons.map(icon => icon.cat))]
+const fontIconChoices = nerdIcons.map(icon => ({
+  ...icon,
+  iconName: '' as CodexModuleStyle['iconName'],
+}))
+const codexIconChoices = [
+  ...Object.keys(codexIcons).map(name => ({
+    name,
+    hex: '',
+    kw: name,
+    cat: '__codex__',
+    iconName: name as keyof typeof codexIcons,
+  })),
+  ...fontIconChoices,
+]
 
 function ChooseIcon({
   item,
+  mcp,
   onChange,
 }: {
   item: StatusModule
-  onChange: (hex: string) => void
+  mcp: boolean
+  onChange: (value: Partial<StatusModule>) => void
 }) {
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [iconCat, setIconCat] = useState('')
   const [custom, setCustom] = useState('')
+  const selectedName = mcp ? (item.codex?.iconName ?? '') : ''
+  const selectedGlyph = selectedName
+    ? codexIcons[selectedName]
+    : iconGlyph(item.hex)
+  const categories = mcp ? ['__codex__', ...iconCategories] : iconCategories
   const translateCat = (cat: string) => {
+    if (cat === '__codex__') return t('studio.codex.iconCategory')
     if (i18n.language.startsWith('zh')) return cat
     const key = categoryKeys[cat]
     return key ? t(key) : cat
   }
-  const select = (hex: string) => {
-    onChange(hex)
+  const select = (hex: string, iconName: CodexModuleStyle['iconName'] = '') => {
+    onChange({
+      hex: iconName ? item.hex : hex,
+      showIcon: true,
+      ...(mcp && {
+        codex: { ...(item.codex ?? defaultCodexModuleStyle), iconName },
+      }),
+    })
     setOpen(false)
   }
   const matches = open
-    ? nerdIcons.filter(
+    ? (mcp ? codexIconChoices : fontIconChoices).filter(
         icon =>
           (!iconCat || icon.cat === iconCat) &&
           [icon.name, icon.kw, icon.cat, icon.hex].some(value =>
@@ -119,7 +153,7 @@ function ChooseIcon({
           title={`${item.name} · ${t('studio.icons')}`}
           aria-label={`${item.name} · ${t('studio.icons')}`}
         >
-          {iconGlyph(item.hex)}
+          {selectedGlyph}
         </Button>
       </DialogTrigger>
       {open && (
@@ -128,10 +162,8 @@ function ChooseIcon({
             <DialogTitle className="flex items-center gap-2">
               <span>{t('studio.icons')}</span>
               <Badge variant="secondary" className="font-mono">
-                <span className="statusline-glyph me-1">
-                  {iconGlyph(item.hex)}
-                </span>
-                {item.hex}
+                <span className="statusline-glyph me-1">{selectedGlyph}</span>
+                {selectedName || item.hex}
               </Badge>
             </DialogTitle>
             <DialogDescription>{item.name}</DialogDescription>
@@ -151,7 +183,7 @@ function ChooseIcon({
               >
                 {t('studio.all')}
               </Button>
-              {iconCategories.map(cat => (
+              {categories.map(cat => (
                 <Button
                   key={cat}
                   type="button"
@@ -165,22 +197,29 @@ function ChooseIcon({
             </div>
             <div className="grid max-h-56 grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-2 overflow-y-auto rounded-md border bg-muted/20 p-2">
               {matches.map(icon => {
-                const active = icon.hex.toUpperCase() === item.hex.toUpperCase()
+                const active = icon.iconName
+                  ? icon.iconName === selectedName
+                  : !selectedName &&
+                    icon.hex.toUpperCase() === item.hex.toUpperCase()
                 return (
                   <Button
-                    key={icon.hex}
+                    key={icon.iconName || icon.hex}
                     variant={active ? 'secondary' : 'outline'}
                     size="icon-sm"
                     className={cn(
                       'statusline-glyph',
                       active && 'border-primary bg-accent ring-1 ring-primary'
                     )}
-                    title={`${icon.name} (${icon.hex})`}
+                    title={
+                      icon.iconName ? icon.name : `${icon.name} (${icon.hex})`
+                    }
                     aria-label={icon.name}
                     aria-pressed={active}
-                    onClick={() => select(icon.hex)}
+                    onClick={() => select(icon.hex, icon.iconName)}
                   >
-                    {iconGlyph(icon.hex)}
+                    {icon.iconName
+                      ? codexIcons[icon.iconName]
+                      : iconGlyph(icon.hex)}
                   </Button>
                 )
               })}
@@ -455,7 +494,11 @@ export function ModuleFields({
               {t('studio.columns.module')}
             </span>
             <span>
-              {t(mcp ? 'studio.columns.visible' : 'studio.columns.position')}
+              {t(
+                mcp && draft.codexLayout.kind !== 'rows'
+                  ? 'studio.columns.visible'
+                  : 'studio.columns.position'
+              )}
             </span>
             <span>{t('studio.columns.showIcon')}</span>
             <span>{t('studio.columns.chooseIcon')}</span>
@@ -492,6 +535,13 @@ export function ModuleFields({
                   onChange={value => changeModule(item.id, value)}
                 />
               </div>
+              {mcp && (
+                <CodexModuleFields
+                  value={item.codex}
+                  name={fieldName(item)}
+                  onChange={codex => changeModule(item.id, { codex })}
+                />
+              )}
               {!mcp && draft.presentation.adaptiveLayout && (
                 <Select
                   value={String(modulePriority(item))}
@@ -521,9 +571,9 @@ export function ModuleFields({
                 </Select>
               )}
             </div>
-            {mcp ? (
+            {mcp && draft.codexLayout.kind !== 'rows' ? (
               <Checkbox
-                checked={item.row === 1}
+                checked={item.row > 0}
                 aria-label={fieldName(item)}
                 onCheckedChange={checked =>
                   changeModule(item.id, { row: checked === true ? 1 : 0 })
@@ -565,7 +615,8 @@ export function ModuleFields({
             />
             <ChooseIcon
               item={item}
-              onChange={hex => changeModule(item.id, { hex, showIcon: true })}
+              mcp={mcp}
+              onChange={value => changeModule(item.id, value)}
             />
             <ColorField
               codex={mcp}

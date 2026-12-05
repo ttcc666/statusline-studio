@@ -6,6 +6,8 @@ use crate::providers::{
 use std::{fs, process::Command};
 use tempfile::TempDir;
 
+mod connection;
+
 fn fixture(cli: Cli) -> (TempDir, Locations) {
     let root = tempfile::tempdir().unwrap();
     let loc = Locations {
@@ -35,6 +37,7 @@ fn request(cli: Cli, name: &str) -> SaveProvider {
             opus_model: String::new(),
             sonnet_model: String::new(),
             haiku_model: String::new(),
+            codex_connection: None,
         },
         key: KeyChange::Replace {
             value: "fixture-secret-alpha".into(),
@@ -378,9 +381,14 @@ fn config_snapshots_reject_changes_during_preparation() {
         store::save(&loc, request(cli, "Gateway")).unwrap();
         let catalog = store::load(&loc).unwrap();
         let before = read_file(&loc.config).unwrap();
-        let after =
-            adapters::configuration(&loc, before.as_deref(), None, Some(&catalog.providers[0]))
-                .unwrap();
+        let after = adapters::configuration(
+            &loc,
+            before.as_deref(),
+            None,
+            Some(&catalog.providers[0]),
+            None,
+        )
+        .unwrap();
         let fields = adapters::changed_keys(cli, before.as_deref(), &after).unwrap();
         // A CLI save happens after rendering but before recording the transaction.
         atomic_write(&loc.config, external).unwrap();
@@ -630,6 +638,7 @@ fn agy_legacy_profile_snapshots_cannot_be_restored_or_block_switching() {
         }),
         last_backup: Some("backup-legacy.bin".into()),
         baseline: None,
+        codex_connection_baseline: None,
         files: vec![
             FileChange {
                 path: loc.config.clone(),

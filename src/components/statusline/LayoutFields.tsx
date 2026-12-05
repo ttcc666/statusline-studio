@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import type { Cli } from '@/lib/tauri-bindings'
 import type { Draft } from '@/lib/statusline/model'
+import type { CodexLayout } from '@/lib/statusline/codex-layout'
 import { borderCharacters, type Border } from '@/lib/statusline/capabilities'
 import { CustomStyleFields } from './CustomStyleFields'
 import {
@@ -28,6 +29,97 @@ export function LayoutFields({
     return (
       <>
         <SelectField
+          label={t('studio.codex.layout')}
+          value={draft.codexLayout.kind}
+          options={['row', 'rows', 'col', 'box-row', 'box-col', 'list'].map(
+            kind => [kind, t(`studio.codex.layout.${kind}`)]
+          )}
+          onChange={kind =>
+            onChange({
+              ...draft,
+              modules:
+                kind === 'row'
+                  ? draft.modules.map(module => ({
+                      ...module,
+                      row: module.row > 0 ? 1 : 0,
+                    }))
+                  : draft.modules,
+              codexLayout: {
+                ...draft.codexLayout,
+                kind: kind as CodexLayout['kind'],
+              },
+            })
+          }
+        />
+        {['row', 'rows', 'box-row'].includes(draft.codexLayout.kind) && (
+          <SelectField
+            label={t('studio.codex.justify')}
+            value={draft.codexLayout.justify}
+            options={['default', 'start', 'center', 'end', 'between'].map(
+              value => [value, t(`studio.codex.justify.${value}`)]
+            )}
+            onChange={justify =>
+              onChange({
+                ...draft,
+                codexLayout: {
+                  ...draft.codexLayout,
+                  justify: justify as CodexLayout['justify'],
+                },
+              })
+            }
+          />
+        )}
+        {['rows', 'col', 'box-col'].includes(draft.codexLayout.kind) && (
+          <NumberField
+            label={t('studio.codex.columnGap')}
+            value={draft.codexLayout.columnGap}
+            max={30}
+            onChange={columnGap =>
+              onChange({
+                ...draft,
+                codexLayout: { ...draft.codexLayout, columnGap },
+              })
+            }
+          />
+        )}
+        {draft.codexLayout.kind === 'rows' && (
+          <NumberField
+            label={t('studio.contentRows')}
+            value={draft.rowCount}
+            min={1}
+            max={128}
+            onChange={rowCount =>
+              onChange({
+                ...draft,
+                rowCount,
+                modules: draft.modules.map(module => ({
+                  ...module,
+                  row: Math.min(module.row, rowCount),
+                })),
+              })
+            }
+          />
+        )}
+        {draft.codexLayout.kind === 'list' && (
+          <SelectField
+            label={t('studio.codex.marker')}
+            value={draft.codexLayout.marker}
+            options={['bullet', 'number', 'none'].map(marker => [
+              marker,
+              t(`studio.codex.marker.${marker}`),
+            ])}
+            onChange={marker =>
+              onChange({
+                ...draft,
+                codexLayout: {
+                  ...draft.codexLayout,
+                  marker: marker as CodexLayout['marker'],
+                },
+              })
+            }
+          />
+        )}
+        <SelectField
           label={t('studio.wrap')}
           value={draft.wrap}
           options={[
@@ -38,6 +130,9 @@ export function LayoutFields({
         />
         <p className="text-xs text-muted-foreground">
           {t('studio.themeColorsHint')}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t('studio.codex.stableHelp')}
         </p>
       </>
     )

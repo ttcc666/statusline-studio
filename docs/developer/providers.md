@@ -57,9 +57,29 @@ Codex 会话保存 provider ID，官方 [#59503](https://github.com/openai/codex
 
 切回官方会移除自定义认证/路由、恢复 Claude/Codex 首次管理前的模型（Codex 指向 `openai`），agy 始终保留当前模型，不删除账号登录信息。已生成的 Codex 非活动 provider 表和加密凭据快照保留，避免破坏用户其他配置引用；从库删除供应商不等同于吊销上游 API Key。agy 切换后退出 CLI，再通过已有函数启动即可；首次安装按项目文档准备函数。Base URL 留空时写入空 URL 值，确保文档函数清除旧进程中的地址。
 
+## Codex 供应商独立连接设置
+
+按 Codex CLI 0.174.0 的[官方供应商定义](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/model-provider-info/src/lib.rs)维护以下字段，仍使用 `wire_api="responses"`：
+
+| 字段                           | Studio 可填写范围     | 留空时 CLI 默认值                     |
+| ------------------------------ | --------------------- | ------------------------------------- |
+| `supports_websockets`          | HTTP / 优先 WebSocket | 启用自定义时必须明确选择，初始为 HTTP |
+| `websocket_connect_timeout_ms` | 0–4294967295 整数     | 15000 ms                              |
+| `stream_idle_timeout_ms`       | 0–4294967295 整数     | 300000 ms                             |
+| `request_max_retries`          | 0–100 整数            | 4                                     |
+| `stream_max_retries`           | 0–100 整数            | 5                                     |
+
+`ProviderConfig.codexConnection` 为可空结构，旧记录缺字段与新建记录均为 `null`，默认不改变上述五字段。仅对需要的供应商显式启用；保存、复制和修订检查均包含该结构，保存不部署。前端使用原生数值范围与整数约束；Rust IPC 反序列化拒绝负数、小数、字符串及 u32 溢出，保存边界进一步限制重试次数与 CLI 类型。
+
+首次应用自定义连接前，`State.codex_connection_baseline` 捕获当时配置（文件不存在用空字节表示），经 DPAPI 加密并参与已有事务与备份。自定义供应商之间切换共享该基线，明确覆盖五字段；可空整数为 `null` 时删除对应 TOML 键以使用 CLI 默认，不沿用前一供应商或基线的数值。切到未启用的供应商、关闭并应用自定义设置或切回官方时，仅恢复五字段并清除连接基线，不回滚状态栏、其他 provider、headers 或其他配置。完整备份恢复会同时恢复连接基线状态。
+
+`ProviderPlan.warnings` 只返回固定枚举。预检提示 `features.responses_websockets` / `responses_websockets_v2` 在 0.174.0 已移除，但不擅自删除。变化列表输出实际字段路径，不输出 TOML 值或凭据。开启 WebSocket 只表示优先采用该传输，CLI 仍可回退 HTTP；握手、模型列表和配置应用成功均不等于完整推理成功。
+
+2026-12-05 隔离实测：本机 Codex 0.174.0 使用 `--strict-config` 接受这五个字段。假 Key 与 localhost 接收端记录到 HTTP 模式直接 POST `/v1/responses`；WebSocket 模式先发送 Upgrade GET，接收端以 426 拒绝后回退 HTTP POST。验证脚本退出 0；CLI 因接收端有意拒绝模型请求而退出 1，未验证真实供应商的完整推理。
+
 ## 事务与冲突
 
-预检只返回 plan ID、目标路径和字段名。后台持有目录原始密文、文件前后字节和配置路径；目录修订、文件或路径变化都会使应用失败。状态栏和供应商共用 `CONFIG_LOCK`，并在每次文件写入前再次比较快照。文件采用同目录临时文件与原子替换，失败按逆序恢复；活动记录也参与事务。
+预检只返回 plan ID、目标路径、字段名和固定配置警告。后台持有目录原始密文、文件前后字节和配置路径；目录修订、文件或路径变化都会使应用失败。状态栏和供应商共用 `CONFIG_LOCK`，并在每次文件写入前再次比较快照。文件采用同目录临时文件与原子替换，失败按逆序恢复；活动记录也参与事务。
 
 供应商配置的生成、首次基线与事务快照共用同一次读取结果；`.agy_env` 合并也保留原始读取快照。预检期间 CLI 或编辑器对文件的修改、新建或删除，会在应用时触发冲突，不会被重新读取的快照掩盖。
 

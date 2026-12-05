@@ -57,6 +57,7 @@ export type {
   DeploymentPlan,
   DeployRequest,
   ProviderConfig,
+  CodexConnection,
   ProviderModel,
   ModelDiscoveryError,
   ListProviderModels,

@@ -280,10 +280,10 @@ describe('capability controls', () => {
     expect(screen.getByText('styled')).toHaveStyle({
       fontStyle: 'italic',
       textDecoration: 'underline',
-      marginInlineStart: '4ch',
     })
     expect(screen.getByText('styled').parentElement).toHaveStyle({
       flexWrap: 'wrap',
+      columnGap: '4ch',
     })
   })
 })

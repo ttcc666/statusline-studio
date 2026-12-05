@@ -68,6 +68,18 @@ export function ProviderConfirmation({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-6">
+          {plan && plan.warnings.length > 0 && (
+            <ul
+              className="space-y-2 rounded-lg border p-3 text-sm"
+              aria-label={t('providers.codexConnection.warnings')}
+            >
+              {plan.warnings.map(warning => (
+                <li key={warning}>
+                  {t(`providers.codexConnection.warning.${warning}`)}
+                </li>
+              ))}
+            </ul>
+          )}
           {plan && !plan.changes.length && (
             <p className="text-sm">{t('providers.sameConfiguration')}</p>
           )}

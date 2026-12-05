@@ -31,6 +31,7 @@ const provider: ProviderSummary = {
     opusModel: '',
     sonnetModel: '',
     haikuModel: '',
+    codexConnection: null,
   },
 }
 const models = [

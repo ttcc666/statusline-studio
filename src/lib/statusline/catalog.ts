@@ -401,7 +401,7 @@ export const claudeModules: StatusModule[] = [
     cat: '模型与上下文',
     name: '上下文已用',
     field: 'context_window.used_percentage',
-    desc: '动态圆环 + 已用百分比与 Token',
+    desc: 'CLI 已用百分比与输入 Token；2.1.336+ 本地会话按自动压缩窗口计算，关闭自动压缩时按完整窗口',
     row: 1,
     showIcon: true,
     hex: 'DYNAMIC_RING',
@@ -412,11 +412,22 @@ export const claudeModules: StatusModule[] = [
     cat: '模型与上下文',
     name: '上下文剩余 %',
     field: 'context_window.remaining_percentage',
-    desc: '剩余可用上下文窗口百分比',
+    desc: 'CLI 剩余百分比；2.1.336+ 本地会话按自动压缩窗口计算，旧版按完整窗口',
     row: 0,
     showIcon: true,
     hex: 'F200',
     color: '#c084fc',
+  },
+  {
+    id: 'contextFull',
+    cat: '模型与上下文',
+    name: '完整模型窗口占用',
+    field: 'total_input_tokens / context_window_size',
+    desc: '输入 Token ÷ 完整模型窗口容量；与 CLI 自动压缩窗口百分比分开，不重复计算缓存或输出',
+    row: 0,
+    showIcon: false,
+    hex: 'F200',
+    color: '#a78bfa',
   },
   {
     id: 'tokenDetail',
@@ -564,6 +575,12 @@ export const claudeModules: StatusModule[] = [
 ]
 
 export const claudeTitles: TitleItem[] = [
+  {
+    id: 'contextFull',
+    name: '完整模型窗口占用',
+    desc: '输入 Token ÷ 模型完整窗口，独立于自动压缩窗口',
+    enabled: false,
+  },
   {
     id: 'appName',
     name: '应用名 (claude)',

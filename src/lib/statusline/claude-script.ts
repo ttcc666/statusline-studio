@@ -19,6 +19,7 @@ export function generateClaudeScript(state: Draft) {
       '$(if ($null -ne $ctxUsedPct) { "$(Gauge $ctxUsedPct)" + $(if ($tokLabel) { " · $tokLabel" }) } else { "" })',
     contextRem:
       '$(if ($null -ne $ctxRemPct) { "$ctxRemPct% left" } else { "" })',
+    contextFull: '$ctxFullLabel',
     tokenDetail:
       '$(if ($null -ne $data.context_window.total_input_tokens -or $null -ne $data.context_window.total_output_tokens) { "$totInLabel in / $totOutLabel out" })',
     cacheHit: '$cacheLabel',
@@ -61,6 +62,7 @@ export function generateClaudeScript(state: Draft) {
   ).join(',\n')
 
   const titlePsMap: Record<string, string> = {
+    contextFull: '$ctxFullLabel',
     ...shellFieldExpressions('claude'),
     appName: '"claude"',
     folder: '$dirName',
@@ -127,14 +129,19 @@ $ctxRemPct = if ($data -and $data.context_window -and $null -ne $data.context_wi
 
 $cur        = if ($data -and $data.context_window) { $data.context_window.current_usage } else { $null }
 $curIn      = Num ($cur.input_tokens)
-$curOut     = Num ($cur.output_tokens)
 $curCRead   = Num ($cur.cache_read_input_tokens)
 $curCCreate = Num ($cur.cache_creation_input_tokens)
-$curTokens  = $curIn + $curOut + $curCRead + $curCCreate
+$curTokens  = $curIn + $curCRead + $curCCreate
 
 $totIn  = if ($data -and $data.context_window) { Num $data.context_window.total_input_tokens } else { 0.0 }
 $totOut = if ($data -and $data.context_window) { Num $data.context_window.total_output_tokens } else { 0.0 }
-if ($curTokens -le 0) { $curTokens = $totIn + $totOut }
+if ($null -ne $data.context_window.total_input_tokens) { $curTokens = $totIn }
+
+$ctxFullLabel = ''
+if ($null -ne $data.context_window.total_input_tokens -and $null -ne $data.context_window.context_window_size -and [double]$data.context_window.context_window_size -gt 0) {
+    $ctxFullPct = 100 * $totIn / [double]$data.context_window.context_window_size
+    $ctxFullLabel = $ctxFullPct.ToString('0.##', [Globalization.CultureInfo]::InvariantCulture) + '% full'
+}
 
 $tokLabel    = if ($null -ne $cur -or $null -ne $data.context_window.total_input_tokens) { Fmt-K $curTokens } else { '' }
 $totInLabel  = if ($null -ne $data.context_window.total_input_tokens) { Fmt-K $totIn } else { '--' }

@@ -68,7 +68,10 @@ fn codex_connection_empty_overrides_remove_nonempty_baseline_values() {
     ] {
         assert_eq!(custom[key].as_integer(), Some(expected), "{key}");
     }
-    assert!(read_state(&loc).unwrap().codex_connection_baseline.is_none());
+    assert!(read_state(&loc)
+        .unwrap()
+        .codex_connection_baseline
+        .is_none());
 }
 
 #[test]
@@ -130,7 +133,10 @@ fn codex_connection_custom_provider_round_trip_preserves_original_baseline() {
     ] {
         assert_eq!(custom[key].as_integer(), Some(expected), "{key}");
     }
-    assert!(read_state(&loc).unwrap().codex_connection_baseline.is_none());
+    assert!(read_state(&loc)
+        .unwrap()
+        .codex_connection_baseline
+        .is_none());
 }
 
 #[test]
@@ -229,24 +235,34 @@ status_line = ['model-name']
         let doc = document(&loc);
         let custom = &doc["model_providers"]["custom"];
         assert_eq!(custom["supports_websockets"].as_bool(), Some(true));
-        assert_eq!(custom["websocket_connect_timeout_ms"].as_integer(), Some(17000));
+        assert_eq!(
+            custom["websocket_connect_timeout_ms"].as_integer(),
+            Some(17000)
+        );
         assert_eq!(custom["stream_idle_timeout_ms"].as_integer(), Some(88000));
         assert_eq!(custom["request_max_retries"].as_integer(), Some(2));
         assert_eq!(custom["stream_max_retries"].as_integer(), Some(3));
         assert!(doc.to_string().contains("# manually enabled"));
         assert_eq!(doc["tui"]["status_line"][0].as_str(), Some("model-name"));
-        assert!(read_state(&loc).unwrap().codex_connection_baseline.is_none());
+        assert!(read_state(&loc)
+            .unwrap()
+            .codex_connection_baseline
+            .is_none());
     }
 }
 
 #[test]
 fn codex_connection_overrides_restore_defaults_between_providers() {
     let (_root, loc) = fixture(Cli::Codex);
-    atomic_write(&loc.config, br#"model = 'original'
+    atomic_write(
+        &loc.config,
+        br#"model = 'original'
 [model_providers.custom]
 supports_websockets = false
 request_max_retries = 2 # preserve retry policy
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     let ordinary = store::save(&loc, request(loc.cli, "Ordinary")).unwrap();
     let mut req = request(loc.cli, "Special");
     req.config.codex_connection = Some(overrides());
@@ -265,11 +281,17 @@ request_max_retries = 2 # preserve retry policy
         let doc = document(&loc);
         let custom = &doc["model_providers"]["custom"];
         assert_eq!(custom["supports_websockets"].as_bool(), Some(true));
-        assert_eq!(custom["websocket_connect_timeout_ms"].as_integer(), Some(40000));
+        assert_eq!(
+            custom["websocket_connect_timeout_ms"].as_integer(),
+            Some(40000)
+        );
         assert_eq!(custom["stream_idle_timeout_ms"].as_integer(), Some(60000));
         assert_eq!(custom["request_max_retries"].as_integer(), Some(0));
         assert_eq!(custom["stream_max_retries"].as_integer(), Some(100));
-        assert_eq!(read_state(&loc).unwrap().codex_connection_baseline, Some(baseline.clone()));
+        assert_eq!(
+            read_state(&loc).unwrap().codex_connection_baseline,
+            Some(baseline.clone())
+        );
     }
     let special_bytes = fs::read(&loc.config).unwrap();
     let plan = switch(&loc, Some(ordinary.id.clone()), &pending);
@@ -282,22 +304,40 @@ request_max_retries = 2 # preserve retry policy
     assert!(custom.get("websocket_connect_timeout_ms").is_none());
     assert!(custom.get("stream_max_retries").is_none());
     assert!(doc.to_string().contains("# preserve retry policy"));
-    assert!(read_state(&loc).unwrap().codex_connection_baseline.is_none());
+    assert!(read_state(&loc)
+        .unwrap()
+        .codex_connection_baseline
+        .is_none());
     // Restore recovers both the deployed custom settings and their original baseline.
     let restore = restore_preview(&loc, &pending).unwrap();
     apply(&loc, restore.id, &pending).unwrap();
     assert_eq!(fs::read(&loc.config).unwrap(), special_bytes);
-    assert_eq!(read_state(&loc).unwrap().codex_connection_baseline, Some(baseline));
+    assert_eq!(
+        read_state(&loc).unwrap().codex_connection_baseline,
+        Some(baseline)
+    );
     let plan = switch(&loc, None, &pending);
     apply(&loc, plan.id, &pending).unwrap();
     let doc = document(&loc);
     assert_eq!(doc["model_provider"].as_str(), Some("openai"));
-    assert_eq!(doc["model_providers"]["custom"]["supports_websockets"].as_bool(), Some(false));
-    assert_eq!(doc["model_providers"]["custom"]["stream_idle_timeout_ms"].as_integer(), Some(77000));
-    assert!(read_state(&loc).unwrap().codex_connection_baseline.is_none());
+    assert_eq!(
+        doc["model_providers"]["custom"]["supports_websockets"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        doc["model_providers"]["custom"]["stream_idle_timeout_ms"].as_integer(),
+        Some(77000)
+    );
+    assert!(read_state(&loc)
+        .unwrap()
+        .codex_connection_baseline
+        .is_none());
     let plan = switch(&loc, Some(special.id), &pending);
     apply(&loc, plan.id, &pending).unwrap();
-    assert_eq!(document(&loc)["model_providers"]["custom"]["supports_websockets"].as_bool(), Some(true));
+    assert_eq!(
+        document(&loc)["model_providers"]["custom"]["supports_websockets"].as_bool(),
+        Some(true)
+    );
 }
 
 #[test]
@@ -325,22 +365,46 @@ fn codex_connection_overrides_handle_missing_config_and_zero_values() {
     let plan = switch(&loc, Some(zero.id), &pending);
     apply(&loc, plan.id, &pending).unwrap();
     let doc = document(&loc);
-    for key in ["websocket_connect_timeout_ms", "stream_idle_timeout_ms", "request_max_retries", "stream_max_retries"] {
+    for key in [
+        "websocket_connect_timeout_ms",
+        "stream_idle_timeout_ms",
+        "request_max_retries",
+        "stream_max_retries",
+    ] {
         assert_eq!(doc["model_providers"]["custom"][key].as_integer(), Some(0));
     }
-    assert_eq!(read_state(&loc).unwrap().codex_connection_baseline, Some(vec![]));
+    assert_eq!(
+        read_state(&loc).unwrap().codex_connection_baseline,
+        Some(vec![])
+    );
     let plan = switch(&loc, Some(http.id), &pending);
     apply(&loc, plan.id, &pending).unwrap();
     let doc = document(&loc);
-    assert_eq!(doc["model_providers"]["custom"]["supports_websockets"].as_bool(), Some(false));
-    for key in ["websocket_connect_timeout_ms", "stream_idle_timeout_ms", "request_max_retries", "stream_max_retries"] {
+    assert_eq!(
+        doc["model_providers"]["custom"]["supports_websockets"].as_bool(),
+        Some(false)
+    );
+    for key in [
+        "websocket_connect_timeout_ms",
+        "stream_idle_timeout_ms",
+        "request_max_retries",
+        "stream_max_retries",
+    ] {
         assert!(doc["model_providers"]["custom"].get(key).is_none());
     }
-    assert_eq!(read_state(&loc).unwrap().codex_connection_baseline, Some(vec![]));
+    assert_eq!(
+        read_state(&loc).unwrap().codex_connection_baseline,
+        Some(vec![])
+    );
     let plan = switch(&loc, Some(ordinary.id), &pending);
     apply(&loc, plan.id, &pending).unwrap();
-    assert!(document(&loc)["model_providers"]["custom"].get("supports_websockets").is_none());
-    assert!(read_state(&loc).unwrap().codex_connection_baseline.is_none());
+    assert!(document(&loc)["model_providers"]["custom"]
+        .get("supports_websockets")
+        .is_none());
+    assert!(read_state(&loc)
+        .unwrap()
+        .codex_connection_baseline
+        .is_none());
 }
 
 #[test]
@@ -367,13 +431,21 @@ fn codex_connection_override_disable_and_conflicts() {
     atomic_write(&loc.config, &external).unwrap();
     assert!(apply(&loc, plan.id, &pending).is_err());
     assert_eq!(fs::read(&loc.config).unwrap(), external);
-    assert_eq!(read_state(&loc).unwrap().codex_connection_baseline, Some(vec![]));
+    assert_eq!(
+        read_state(&loc).unwrap().codex_connection_baseline,
+        Some(vec![])
+    );
     let plan = switch(&loc, Some(saved.id), &pending);
     apply(&loc, plan.id, &pending).unwrap();
     let doc = document(&loc);
-    assert!(doc["model_providers"]["custom"].get("supports_websockets").is_none());
+    assert!(doc["model_providers"]["custom"]
+        .get("supports_websockets")
+        .is_none());
     assert_eq!(doc["tui"]["status_line"][0].as_str(), Some("model-name"));
-    assert!(read_state(&loc).unwrap().codex_connection_baseline.is_none());
+    assert!(read_state(&loc)
+        .unwrap()
+        .codex_connection_baseline
+        .is_none());
 }
 
 #[test]
@@ -382,7 +454,10 @@ fn codex_connection_validation_rejects_invalid_values() {
         let (_root, loc) = fixture(cli);
         let mut req = request(cli, "Invalid");
         req.config.codex_connection = Some(overrides());
-        assert!(store::save(&loc, req).err().unwrap().contains("only supported by Codex"));
+        assert!(store::save(&loc, req)
+            .err()
+            .unwrap()
+            .contains("only supported by Codex"));
         assert!(!loc.data.join("providers.bin").exists());
     }
     let (_root, loc) = fixture(Cli::Codex);
@@ -391,10 +466,23 @@ fn codex_connection_validation_rejects_invalid_values() {
         config[field] = serde_json::json!(101);
         let mut req = request(loc.cli, "Invalid");
         req.config.codex_connection = Some(serde_json::from_value(config).unwrap());
-        assert!(store::save(&loc, req).err().unwrap().contains("between 0 and 100"));
+        assert!(store::save(&loc, req)
+            .err()
+            .unwrap()
+            .contains("between 0 and 100"));
     }
-    for field in ["websocketConnectTimeoutMs", "streamIdleTimeoutMs", "requestMaxRetries", "streamMaxRetries"] {
-        for invalid in [serde_json::json!(-1), serde_json::json!(1.5), serde_json::json!(4294967296_u64), serde_json::json!("15")] {
+    for field in [
+        "websocketConnectTimeoutMs",
+        "streamIdleTimeoutMs",
+        "requestMaxRetries",
+        "streamMaxRetries",
+    ] {
+        for invalid in [
+            serde_json::json!(-1),
+            serde_json::json!(1.5),
+            serde_json::json!(4294967296_u64),
+            serde_json::json!("15"),
+        ] {
             let mut config = serde_json::to_value(overrides()).unwrap();
             config[field] = invalid;
             assert!(serde_json::from_value::<CodexConnection>(config).is_err());
@@ -408,7 +496,15 @@ fn codex_connection_validation_rejects_invalid_values() {
         stream_max_retries: Some(0),
         ..overrides()
     });
-    assert_eq!(store::save(&loc, req).unwrap().config.codex_connection.unwrap().websocket_connect_timeout_ms, Some(u32::MAX));
+    assert_eq!(
+        store::save(&loc, req)
+            .unwrap()
+            .config
+            .codex_connection
+            .unwrap()
+            .websocket_connect_timeout_ms,
+        Some(u32::MAX)
+    );
 }
 
 #[test]
@@ -426,9 +522,26 @@ Authorization = 'secret-header-value'
     let saved = store::save(&loc, req).unwrap();
     let pending = ProviderDeploymentState::default();
     let plan = switch(&loc, Some(saved.id), &pending);
-    assert_eq!(plan.warnings, vec![ProviderWarning::RemovedResponsesWebsockets, ProviderWarning::RemovedResponsesWebsocketsV2]);
-    let fields = &plan.changes.iter().find(|c| c.path == loc.config.to_string_lossy()).unwrap().fields;
-    for key in ["supports_websockets", "websocket_connect_timeout_ms", "stream_idle_timeout_ms", "request_max_retries", "stream_max_retries"] {
+    assert_eq!(
+        plan.warnings,
+        vec![
+            ProviderWarning::RemovedResponsesWebsockets,
+            ProviderWarning::RemovedResponsesWebsocketsV2
+        ]
+    );
+    let fields = &plan
+        .changes
+        .iter()
+        .find(|c| c.path == loc.config.to_string_lossy())
+        .unwrap()
+        .fields;
+    for key in [
+        "supports_websockets",
+        "websocket_connect_timeout_ms",
+        "stream_idle_timeout_ms",
+        "request_max_retries",
+        "stream_max_retries",
+    ] {
         assert!(fields.contains(&format!("model_providers.custom.{key}")));
     }
     let json = serde_json::to_string(&plan).unwrap();
@@ -437,7 +550,16 @@ Authorization = 'secret-header-value'
     assert_eq!(fs::read(&loc.config).unwrap(), original);
     apply(&loc, plan.id, &pending).unwrap();
     let doc = document(&loc);
-    assert_eq!(doc["features"]["responses_websockets"].as_bool(), Some(true));
-    assert_eq!(doc["features"]["responses_websockets_v2"].as_bool(), Some(false));
-    assert_eq!(doc["model_providers"]["custom"]["http_headers"]["Authorization"].as_str(), Some("secret-header-value"));
+    assert_eq!(
+        doc["features"]["responses_websockets"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        doc["features"]["responses_websockets_v2"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        doc["model_providers"]["custom"]["http_headers"]["Authorization"].as_str(),
+        Some("secret-header-value")
+    );
 }

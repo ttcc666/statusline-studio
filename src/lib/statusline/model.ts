@@ -15,6 +15,13 @@ import { extraModules } from './extra-modules'
 import { officialModules, officialTitles } from './official-fields'
 import { canonicalTitleId } from './title-fields'
 import {
+  defaultCodexLayout,
+  validCodexLayout,
+  validCodexModuleStyle,
+  type CodexLayout,
+  type CodexModuleStyle,
+} from './codex-layout'
+import {
   defaultCustomStyles,
   validCustomStyles,
   type CustomStyles,
@@ -35,6 +42,7 @@ import {
 } from './presentation'
 
 export interface StatusModule extends TextStyle {
+  codex?: CodexModuleStyle
   id: string
   name: string
   cat: string
@@ -56,6 +64,7 @@ export interface TitleItem {
 }
 
 export interface Draft {
+  codexLayout: CodexLayout
   customStyles: CustomStyles
   rowCount: number
   border: Border
@@ -194,6 +203,7 @@ const simulationModels = {
 
 export function defaultDraft(cli: Cli): Draft {
   return {
+    codexLayout: { ...defaultCodexLayout },
     customStyles: defaultCustomStyles(),
     rowCount: 2,
     border: { ...defaultBorder },
@@ -282,6 +292,7 @@ export function readDraft(cli: Cli, text: string | null): Draft {
         underline: input.underline,
         href: input.href,
         linkTitle: input.linkTitle,
+        codex: input.codex,
       }
     }),
     titleItems: saved.titleItems.map(input => {
@@ -309,6 +320,7 @@ export function readDraft(cli: Cli, text: string | null): Draft {
     ...draft.modules.map(module => module.color),
   ]
   if (
+    !validCodexLayout(draft.codexLayout) ||
     !Number.isSafeInteger(draft.rowCount) ||
     draft.rowCount < 1 ||
     draft.rowCount > 128 ||
@@ -378,6 +390,7 @@ export function readDraft(cli: Cli, text: string | null): Draft {
         module.row < 0 ||
         module.row > draft.rowCount ||
         !validTextStyle(module) ||
+        !validCodexModuleStyle(module.codex) ||
         !validIcon(module.hex) ||
         (module.priority !== undefined && ![0, 1, 2].includes(module.priority))
     ) ||

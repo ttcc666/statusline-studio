@@ -20,6 +20,14 @@ const CLAUDE_ENV: &[&str] = &[
     "CLAUDE_CODE_USE_FOUNDRY",
 ];
 
+const CODEX_CONNECTION_FIELDS: &[&str] = &[
+    "supports_websockets",
+    "websocket_connect_timeout_ms",
+    "stream_idle_timeout_ms",
+    "request_max_retries",
+    "stream_max_retries",
+];
+
 fn settings(bytes: Option<&[u8]>) -> Result<Map<String, Value>> {
     match bytes {
         None => Ok(Map::new()),
@@ -57,9 +65,25 @@ pub(super) fn configuration(
     current: Option<&[u8]>,
     baseline: Option<&[u8]>,
     provider: Option<&StoredProvider>,
+    connection_baseline: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
     if loc.cli == Cli::Codex {
         let mut doc = toml(current)?;
+        if let Some(baseline) = connection_baseline {
+            let original = toml(Some(baseline))?;
+            let original = original
+                .get("model_providers")
+                .and_then(|p| p.get("custom"));
+            let providers = table(doc.as_table_mut(), "model_providers")?;
+            let entry = table(providers, "custom")?;
+            for key in CODEX_CONNECTION_FIELDS {
+                if let Some(value) = original.and_then(|p| p.get(key)) {
+                    entry.insert(key, value.clone());
+                } else {
+                    entry.remove(key);
+                }
+            }
+        }
         if let Some(provider) = provider {
             // Sessions retain this ID; saved provider profiles only change its connection.
             doc["model_provider"] = value("custom");
@@ -70,6 +94,24 @@ pub(super) fn configuration(
             entry.insert("name", value(&provider.config.name));
             entry.insert("base_url", value(&provider.config.base_url));
             entry.insert("wire_api", value("responses"));
+            if let Some(connection) = &provider.config.codex_connection {
+                entry.insert("supports_websockets", value(connection.supports_websockets));
+                for (key, setting) in [
+                    (
+                        "websocket_connect_timeout_ms",
+                        connection.websocket_connect_timeout_ms,
+                    ),
+                    ("stream_idle_timeout_ms", connection.stream_idle_timeout_ms),
+                    ("request_max_retries", connection.request_max_retries),
+                    ("stream_max_retries", connection.stream_max_retries),
+                ] {
+                    if let Some(setting) = setting {
+                        entry.insert(key, value(i64::from(setting)));
+                    } else {
+                        entry.remove(key);
+                    }
+                }
+            }
             // These alternate credentials conflict with the selected profile's auth helper.
             for key in [
                 "env_key",
@@ -194,13 +236,35 @@ pub(super) fn configuration(
 /// Enumerate changed leaf names only: values can contain pre-existing credentials.
 pub(super) fn changed_keys(cli: Cli, before: Option<&[u8]>, after: &[u8]) -> Result<Vec<String>> {
     if cli == Cli::Codex {
-        return Ok(
-            if toml(before)?.to_string() == toml(Some(after))?.to_string() {
-                vec![]
-            } else {
-                vec!["model_provider / model / model_providers".into()]
-            },
-        );
+        let a = toml(before)?;
+        let b = toml(Some(after))?;
+        let mut changes = vec![];
+        for key in ["model_provider", "model"] {
+            if a.get(key).map(Item::to_string) != b.get(key).map(Item::to_string) {
+                changes.push(key.into());
+            }
+        }
+        let a = a.get("model_providers").and_then(|p| p.get("custom"));
+        let b = b.get("model_providers").and_then(|p| p.get("custom"));
+        for key in [
+            "name",
+            "base_url",
+            "wire_api",
+            "auth",
+            "env_key",
+            "requires_openai_auth",
+            "experimental_bearer_token",
+        ]
+        .into_iter()
+        .chain(CODEX_CONNECTION_FIELDS.iter().copied())
+        {
+            if a.and_then(|p| p.get(key)).map(Item::to_string)
+                != b.and_then(|p| p.get(key)).map(Item::to_string)
+            {
+                changes.push(format!("model_providers.custom.{key}"));
+            }
+        }
+        return Ok(changes);
     }
     let a = settings(before)?;
     let b = settings(Some(after))?;
@@ -228,4 +292,32 @@ pub(super) fn changed_keys(cli: Cli, before: Option<&[u8]>, after: &[u8]) -> Res
         }
     }
     Ok(changes)
+}
+
+pub(super) fn warnings(
+    cli: Cli,
+    current: Option<&[u8]>,
+) -> Result<Vec<super::deployment::ProviderWarning>> {
+    use super::deployment::ProviderWarning;
+    let mut warnings = vec![];
+    if cli == Cli::Codex {
+        let doc = toml(current)?;
+        if let Some(features) = doc.get("features") {
+            for (key, warning) in [
+                (
+                    "responses_websockets",
+                    ProviderWarning::RemovedResponsesWebsockets,
+                ),
+                (
+                    "responses_websockets_v2",
+                    ProviderWarning::RemovedResponsesWebsocketsV2,
+                ),
+            ] {
+                if features.get(key).is_some() {
+                    warnings.push(warning);
+                }
+            }
+        }
+    }
+    Ok(warnings)
 }

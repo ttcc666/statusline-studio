@@ -74,12 +74,14 @@ export function NumberField({
   value,
   onChange,
   max,
+  min = 0,
   step = 1,
 }: {
   label: string
   value: number
   onChange: (value: number) => void
   max: number
+  min?: number
   step?: number
 }) {
   const id = useId()
@@ -89,7 +91,7 @@ export function NumberField({
       <Input
         id={id}
         type="number"
-        min={0}
+        min={min}
         max={max}
         step={step}
         value={value}
@@ -98,7 +100,7 @@ export function NumberField({
           if (Number.isFinite(number))
             onChange(
               Math.max(
-                0,
+                min,
                 Math.min(max, step === 1 ? Math.trunc(number) : number)
               )
             )

@@ -18,6 +18,7 @@ import {
 } from '@/lib/tauri-bindings'
 import { ModelPicker } from './ModelPicker'
 import { ProviderFieldHelp } from './ProviderFieldHelp'
+import { CodexConnectionFields } from './CodexConnectionFields'
 
 export function ProviderEditor({
   cli,
@@ -42,6 +43,7 @@ export function ProviderEditor({
     opusModel: '',
     sonnetModel: '',
     haikuModel: '',
+    codexConnection: null,
   }
   const [config, setConfig] = useState<ProviderConfig>(initialConfig)
   const [key, setKey] = useState('')
@@ -66,7 +68,9 @@ export function ProviderEditor({
     config.auth !== initialConfig.auth ||
     config.opusModel !== initialConfig.opusModel ||
     config.sonnetModel !== initialConfig.sonnetModel ||
-    config.haikuModel !== initialConfig.haikuModel
+    config.haikuModel !== initialConfig.haikuModel ||
+    JSON.stringify(config.codexConnection ?? null) !==
+      JSON.stringify(initialConfig.codexConnection ?? null)
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -308,6 +312,15 @@ export function ProviderEditor({
             )}
           </div>
         ))}
+        {cli === 'codex' && (
+          <CodexConnectionFields
+            value={config.codexConnection ?? null}
+            onChange={codexConnection => {
+              setConfig({ ...config, codexConnection })
+              setSaved(false)
+            }}
+          />
+        )}
         {cli === 'claude' && (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">

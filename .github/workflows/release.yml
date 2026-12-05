@@ -51,14 +51,23 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Run quality gates
-        run: |
-          npm run typecheck
-          npm run lint
-          npm run ast:lint
-          npm run format:check
-          npm run rust:fmt:check
-          npm run rust:clippy
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check architecture rules
+        run: npm run ast:lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Check Rust formatting
+        run: npm run rust:fmt:check
+
+      - name: Run Clippy
+        run: npm run rust:clippy
 
   build-and-release:
     needs: verify

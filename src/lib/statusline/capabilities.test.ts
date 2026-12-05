@@ -755,6 +755,7 @@ describe('complete statusline capabilities', () => {
     expect(JSON.parse(execute('codex', draft, payload).stdout)).toEqual({
       ui: null,
       text: '',
+      compatibility: null,
     })
   }, 30000)
 

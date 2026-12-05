@@ -1,6 +1,6 @@
 [package]
 name = "statusline-studio"
-version = "0.1.0"
+version = "0.2.0"
 description = "A statusline editor for Antigravity CLI, Claude Code, and Codex"
 authors = ["you"]
 edition = "2021"

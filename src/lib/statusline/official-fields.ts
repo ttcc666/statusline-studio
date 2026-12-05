@@ -234,7 +234,7 @@ const claude: FieldEntry[] = [
 ]
 
 const codex: FieldEntry[] = [
-  ['app.cli_version', 'CLI 版本', 'string', '0.172.0'],
+  ['app.cli_version', 'CLI 版本', 'string', '0.174.0'],
   ['app.display_mode', '终端显示模式', 'string', 'standard'],
   ['config.profile', '配置 Profile', 'string', 'default'],
   [
@@ -340,7 +340,12 @@ export const officialFields = Object.fromEntries(
       path,
       name,
       kind,
-      example,
+      example:
+        path === 'version'
+          ? cli === 'claude'
+            ? '2.1.336'
+            : '1.5.24'
+          : example,
       category: path.split('.')[0] as string,
     })),
   ])
@@ -351,7 +356,10 @@ export function officialModules(cli: Cli): StatusModule[] {
     id: field.id,
     name: field.name,
     field: field.path,
-    desc: field.path,
+    desc:
+      cli === 'claude' && field.path.startsWith('context_window.')
+        ? `${field.path} · 当前上下文，非累计消费；input 已含缓存。2.1.336+ 本地会话百分比按自动压缩窗口（关闭自动压缩时按完整窗口），旧版按完整窗口。`
+        : field.path,
     cat: `JSON · ${field.category}`,
     row: 0,
     showIcon: false,

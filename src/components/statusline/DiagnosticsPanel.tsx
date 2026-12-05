@@ -67,6 +67,11 @@ export function DiagnosticsPanel({
       return {
         ...result,
         draft,
+        compatibility:
+          cli === 'codex'
+            ? (JSON.parse(result.stdout) as { compatibility?: string })
+                .compatibility
+            : null,
         capabilities: payloadCapabilities(cli, parsed),
       }
     },
@@ -118,6 +123,11 @@ export function DiagnosticsPanel({
       <p className="text-xs text-muted-foreground">
         {t('studio.diagnosticHelp')}
       </p>
+      {run.data?.compatibility === 'plain-text' && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t('studio.codex.compatibility')}
+        </p>
+      )}
       <Button
         variant="outline"
         disabled={busy}

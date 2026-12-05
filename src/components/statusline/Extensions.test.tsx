@@ -165,4 +165,41 @@ describe('extension controls', () => {
       'start'
     )
   })
+
+  it('explains Codex plain text compatibility while retaining the actual preview', async () => {
+    const user = userEvent.setup()
+    const onPreview = vi.fn()
+    const draft = defaultDraft('codex')
+    draft.mode = 'mcp'
+    draft.codexLayout.kind = 'col'
+    vi.mocked(commands.runStatuslineDiagnostic).mockResolvedValue({
+      status: 'ok',
+      data: {
+        success: true,
+        stdout: JSON.stringify({
+          ui: 'READY\nModel',
+          text: 'READY\nModel',
+          compatibility: 'plain-text',
+        }),
+        stderr: '',
+      },
+    })
+    render(<DiagnosticsPanel cli="codex" draft={draft} onPreview={onPreview} />)
+    await user.click(
+      screen.getByRole('textbox', { name: 'Paste statusline JSON' })
+    )
+    await user.paste(
+      JSON.stringify({
+        app: { cli_version: '0.173.0' },
+        thread: { model: { display_name: 'Model' } },
+      })
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Run and preview real data' })
+    )
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'All selected values are retained'
+    )
+    expect(onPreview).toHaveBeenCalledWith([[{ text: 'READY\nModel' }]], draft)
+  })
 })

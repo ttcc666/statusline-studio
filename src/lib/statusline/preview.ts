@@ -7,6 +7,8 @@ import { layoutBudget, frameRows } from './layout'
 import { officialFields } from './official-fields'
 import { codexTitle } from './title-fields'
 import { modelTitle } from './shell-title'
+import { codexNeedsModernUi, codexTree } from './codex-layout'
+import { CodexUiLimitError, codexUiRows } from './diagnostic-ui'
 import {
   gaugeMetric,
   metricColor,
@@ -21,6 +23,20 @@ export interface Token extends TextStyle {
   gap?: number
   children?: Token[]
   wrap?: 'wrap' | 'nowrap'
+  layout?: 'row' | 'col' | 'list'
+  layoutGap?: number
+  justify?: 'start' | 'center' | 'end' | 'between'
+  marker?: 'bullet' | 'number' | 'none'
+  listItem?: boolean
+  listPrefix?: string
+  listIndent?: number
+  spacer?: boolean
+  icon?: boolean
+  code?: boolean
+  badge?: 'secondary' | 'info' | 'success' | 'warning' | 'danger'
+  preserveWhitespace?: boolean
+  maxLines?: number
+  textBlock?: boolean
 }
 
 export function iconGlyph(hex: string, context = 42) {
@@ -39,7 +55,14 @@ export function iconGlyph(hex: string, context = 42) {
   return String.fromCodePoint(code)
 }
 
-export function preview(cli: Cli, draft: Draft) {
+export function preview(
+  cli: Cli,
+  draft: Draft
+): {
+  title: string
+  rows: Token[][]
+  error?: string
+} {
   const sim = draft.sim
   const knownWidth =
     sim.columns > (cli === 'agy' && draft.border.style === 'none' ? 20 : 0)
@@ -77,13 +100,14 @@ export function preview(cli: Cli, draft: Draft) {
     prNumber: '#42',
     permissions: 'workspace',
     threadName: 'refactor-mcp',
-    codexVer: 'v0.172.0',
+    codexVer: 'v0.174.0',
   }
   const common = {
     modelName: model,
     modelId: sim.modelId,
     context: ring,
     contextUsed: ring,
+    contextFull: `${Math.round(((sim.tokens * 1000) / 256000) * 10000) / 100}% full`,
     contextRem: `${100 - sim.context}% left`,
     ctxRemain: `${100 - sim.context}% left`,
     cacheHit: `${sim.cache}% hit`,
@@ -127,7 +151,7 @@ export function preview(cli: Cli, draft: Draft) {
           cycleMode: 'accept-edits',
           sandbox: 'sandbox',
           convTitle: draft.agyCustomTitle || 'Refactor statusline',
-          cliVersion: 'agy v1.5.18',
+          cliVersion: 'agy v1.5.24',
         }
       : cli === 'claude'
         ? {
@@ -137,7 +161,7 @@ export function preview(cli: Cli, draft: Draft) {
             linesDiff: sim.lines,
             agentName: '@architect',
             sessionId: '#a8f31c09',
-            cliVersion: 'v2.1.317',
+            cliVersion: 'v2.1.332',
             limit5h: codex.limit5h,
             limitWeekly: codex.limitWeekly,
             cacheState: 'warm 5m (3m)',
@@ -183,6 +207,7 @@ export function preview(cli: Cli, draft: Draft) {
     for (const id of [
       'context',
       'contextUsed',
+      'contextFull',
       'ctxRemain',
       'contextRem',
       'quota',
@@ -489,11 +514,48 @@ export function preview(cli: Cli, draft: Draft) {
       return clipped
     })
   }
-  return {
-    title: titleIsCustom ? title : cliNames[cli],
-    rows:
-      cli === 'codex'
-        ? rows.filter(row => row.length > 0)
-        : frameRows(rows, draft, knownWidth, budget),
+  try {
+    return {
+      title: titleIsCustom ? title : cliNames[cli],
+      rows:
+        cli === 'codex'
+          ? draft.mode === 'mcp' && codexNeedsModernUi(draft)
+            ? codexUiRows(
+                codexTree(
+                  draft,
+                  draft.modules.map(module => ({
+                    module,
+                    value: values[module.id] ?? '',
+                    icon: module.showIcon
+                      ? iconGlyph(module.hex, sim.context)
+                      : '',
+                    color: ['context', 'limit5h', 'limitWeekly'].includes(
+                      module.id
+                    )
+                      ? metricColor(
+                          draft.presentation,
+                          common.modelId,
+                          module.id === 'context' ? 'context' : 'quota',
+                          module.id === 'context'
+                            ? sim.context
+                            : module.id === 'limit5h'
+                              ? sim.fiveHour
+                              : sim.weekly,
+                          module.color
+                        )
+                      : module.color,
+                  }))
+                )
+              )
+            : rows.filter(row => row.length > 0)
+          : frameRows(rows, draft, knownWidth, budget),
+    }
+  } catch (error) {
+    if (!(error instanceof CodexUiLimitError)) throw error
+    return {
+      title: titleIsCustom ? title : cliNames[cli],
+      rows: [],
+      error: error.message,
+    }
   }
 }

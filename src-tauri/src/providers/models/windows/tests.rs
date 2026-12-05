@@ -298,6 +298,7 @@ fn credentials_use_current_changes_without_writing_catalog_or_config() {
                 opus_model: String::new(),
                 sonnet_model: String::new(),
                 haiku_model: String::new(),
+                codex_connection: None,
             },
             key: KeyChange::Replace {
                 value: "saved-token".into(),
